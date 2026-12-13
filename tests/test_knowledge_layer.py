@@ -21,8 +21,8 @@ from graph_builder import (build_graph, export_json, export_turtle, load_json,  
                            nodes_of_type, validate_graph)
 from llm_context import build_llm_context, retrieve_subgraph  # noqa: E402
 from ontology import NodeType, Relation, State  # noqa: E402
-from physics import (compute_virtual_signals, pump_curve_head_m, water_density,  # noqa: E402
-                     water_vapor_pressure_bar)
+from physics import (compute_virtual_signals, pump_curve_head_m, runout_flow_m3h,  # noqa: E402
+                     water_density, water_vapor_pressure_bar)
 from scenarios import BASELINE, SCENARIOS  # noqa: E402
 
 
@@ -185,6 +185,33 @@ class TestLLMContext(unittest.TestCase):
         sub = retrieve_subgraph(r)
         self.assertIn("STR-100", sub)
         self.assertNotIn("FM-OVERLOAD", sub)  # retrieval is focused on the diagnosis
+
+
+class TestRunout(unittest.TestCase):
+    """Beyond the H-Q curve's run-out flow the curve head is <= 0, so a head ratio is meaningless."""
+
+    def setUp(self):
+        g = default_graph()
+        self.params = g.nodes[g.graph["primary_equipment"]]["parameters"]
+        p = self.params
+        self.runout = runout_flow_m3h(p["shutoff_head_m"], p["rated_flow_m3h"], p["rated_head_m"])
+
+    def test_runout_flow_is_where_curve_head_is_zero(self):
+        p = self.params
+        head = pump_curve_head_m(self.runout, p["shutoff_head_m"], p["rated_flow_m3h"], p["rated_head_m"])
+        self.assertAlmostEqual(head, 0.0, places=6)
+
+    def test_no_head_ratio_near_or_beyond_runout(self):
+        for q in (0.96 * self.runout, self.runout, 1.2 * self.runout):
+            v = compute_virtual_signals({"flow": q, "suction_pressure": 1.5, "discharge_pressure": 2.0}, self.params)
+            self.assertNotIn("head_ratio", v)
+            self.assertIn("npsh_margin", v)  # NPSH is still meaningful
+
+    def test_implausible_flow_is_flagged_not_diagnosed_as_low_head(self):
+        r = diagnose_fault({"flow": 1.2 * self.runout, "suction_pressure": 1.5, "discharge_pressure": 2.0,
+                            "motor_current": 20})
+        self.assertNotIn("head_ratio", r["derived_quantities"])
+        self.assertTrue(any("run-out" in w for w in r["warnings"]))
 
 
 if __name__ == "__main__":

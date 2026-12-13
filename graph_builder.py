@@ -347,7 +347,7 @@ _COLORS = {
 def _layered_layout(sub: nx.DiGraph, n_layers: int, sweeps: int = 4) -> dict[str, tuple[float, float]]:
     """Column layout with barycenter crossing reduction (Sugiyama-style sweeps)."""
     undirected = sub.to_undirected(as_view=True)
-    columns = [[n for n, l in sub.nodes(data="layer") if l == i] for i in range(n_layers)]
+    columns = [[n for n, layer in sub.nodes(data="layer") if layer == i] for i in range(n_layers)]
 
     def reorder(col: list[str], ref: list[str]) -> list[str]:
         index = {n: i / max(len(ref) - 1, 1) for i, n in enumerate(ref)}

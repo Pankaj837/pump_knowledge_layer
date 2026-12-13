@@ -2,6 +2,14 @@
 
 **Author:** Pankaj Gurjar (Roll No. 24B0328) · DigiTwin Technology internship technical screening challenge
 
+[![CI](https://github.com/Pankaj837/pump_knowledge_layer/actions/workflows/ci.yml/badge.svg)](https://github.com/Pankaj837/pump_knowledge_layer/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![NetworkX](https://img.shields.io/badge/NetworkX-knowledge%20graph-2C5BB4)
+
+> The version submitted for the challenge is tagged
+> [`submission`](https://github.com/Pankaj837/pump_knowledge_layer/tree/submission). Later commits only add tests,
+> CI and the run-out guard described under *Assumptions and limitations*.
+
 A programmatic **semantic-causal diagnostic network** for an industrial centrifugal pump (P-101, cooling-water
 service), written in Python. It turns raw sensor readings into a root-cause diagnosis that you can trace step by step,
 using an ontology, a NetworkX knowledge graph, first-principles pump physics and a rule-based inference engine. It also
@@ -24,7 +32,7 @@ python main.py --scenario cavitation_hot_fluid  # one scenario, human-readable r
 python main.py --scenario seal_leak --json      # raw JSON result
 python main.py --scenario impeller_wear --llm   # grounded LLM prompt (Phase 4)
 python main.py --readings "{\"flow\": 2, \"discharge_pressure\": 1.1, \"motor_current\": 13}"
-python -m pytest -q                             # 24 tests (or: python -m unittest discover -s tests)
+python -m pytest -q                             # 27 tests (or: python -m unittest discover -s tests)
 ```
 
 Use from Python:
@@ -53,7 +61,7 @@ print(format_report(result))          # result itself is a JSON-serialisable dic
 | `scenarios.py` | - | 13 physically consistent test snapshots with expected answers |
 | `main.py` | - | CLI demo; regenerates exports, figures, docs and per-scenario results |
 | `reference_doc.py` | - | Generates `docs/KNOWLEDGE_BASE.md` from the graph |
-| `tests/` | - | 24 unit and regression tests |
+| `tests/` | - | 27 unit and regression tests, run by GitHub Actions with all 13 scenarios on every push |
 | `docs/LLM_Integration_Essay.md` | 4 | One-page essay: grounding LLMs with the causal graph |
 | `docs/KNOWLEDGE_BASE.md` | 1 | Auto-generated data dictionary (every sensor, limit, signature, cause) |
 | `docs/EXAMPLE_LLM_PROMPT.md` | 4 | A complete grounded LLM prompt for one scenario |
@@ -213,6 +221,9 @@ forbid inventing facts or upgrading unverified causes. A complete example is in
 * A single steady-state snapshot is diagnosed. There is no trending or rate of change yet.
 * The pump curve is a parabola through two design points, NPSH3 is flat below BEP and rises with Q² above it, and
   velocity-head and elevation corrections in the developed head are neglected.
+* The parabola reaches zero head at the run-out flow (245 m³/h for P-101). At or beyond 95 % of it the head ratio is not
+  computed, since dividing by a near-zero or negative curve head would read as "low head"; the engine instead warns that
+  the flow reading is implausible and should be checked.
 * Vibration is overall RMS only. Spectral features (1×, 2×, bearing defect frequencies) would sharpen the separation
   between misalignment, imbalance and bearing faults; the engine recommends a spectrum as a diagnostic action.
 * Root-cause `prior` values and symptom weights are engineering judgement. In production they would be calibrated from

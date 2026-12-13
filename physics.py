@@ -17,6 +17,7 @@ import math
 G = 9.80665  # m/s^2
 BAR_TO_PA = 1.0e5
 MMHG_TO_PA = 133.322
+RUNOUT_MARGIN = 0.95  # head ratio is only computed below this fraction of the run-out flow
 
 
 def water_vapor_pressure_bar(temp_c: float) -> float:
@@ -68,6 +69,11 @@ def pump_curve_head_m(flow_m3h: float, shutoff_head_m: float, rated_flow_m3h: fl
     return shutoff_head_m - k * max(flow_m3h, 0.0) ** 2
 
 
+def runout_flow_m3h(shutoff_head_m: float, rated_flow_m3h: float, rated_head_m: float) -> float:
+    """Flow at which the parabolic H-Q curve reaches zero head: the end of the pump's physical range."""
+    return rated_flow_m3h * math.sqrt(shutoff_head_m / (shutoff_head_m - rated_head_m))
+
+
 def developed_head_m(p_suction_bar_a: float, p_discharge_bar_a: float, temp_c: float) -> float:
     """Pump total head from the pressure rise (velocity-head difference and elevation neglected)."""
     return (p_discharge_bar_a - p_suction_bar_a) * BAR_TO_PA / (water_density(temp_c) * G)
@@ -81,6 +87,8 @@ def compute_virtual_signals(values: dict[str, float], params: dict) -> dict[str,
     `params` - nameplate parameters of the pump (see knowledge_base.py).
     A virtual signal is returned only if all of its inputs are available.
     Fluid temperature defaults to the design temperature if not measured.
+    The head ratio is not computed beyond 95 % of the curve's run-out flow, where the curve head
+    approaches zero and the ratio is meaningless (such a flow reading is itself implausible).
     """
     out: dict[str, float] = {}
     temp = values.get("fluid_temperature", params["design_fluid_temp_c"])
@@ -95,7 +103,8 @@ def compute_virtual_signals(values: dict[str, float], params: dict) -> dict[str,
         out["npsh_required_m"] = npshr
         out["npsh_margin"] = npsha / npshr
 
-    if p_s is not None and p_d is not None and q is not None:
+    runout = runout_flow_m3h(params["shutoff_head_m"], params["rated_flow_m3h"], params["rated_head_m"])
+    if p_s is not None and p_d is not None and q is not None and q < RUNOUT_MARGIN * runout:
         h_meas = developed_head_m(p_s, p_d, temp)
         h_curve = pump_curve_head_m(q, params["shutoff_head_m"], params["rated_flow_m3h"], params["rated_head_m"])
         out["head_measured_m"] = h_meas

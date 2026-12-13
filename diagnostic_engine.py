@@ -41,7 +41,7 @@ import networkx as nx
 
 from graph_builder import build_graph, in_neighbors, nodes_of_type, out_neighbors, signal_index
 from ontology import ActionType, NodeType, Relation, Severity, State, alarm_id
-from physics import compute_virtual_signals
+from physics import RUNOUT_MARGIN, compute_virtual_signals, runout_flow_m3h
 
 DEFAULT_MIN_CONFIDENCE = 0.35
 SUPPORTED_THRESHOLD = 0.6
@@ -186,9 +186,9 @@ def _action(g: nx.DiGraph, aid: str) -> dict:
 def _rank_root_causes(g, fm, states, observations, active: dict[str, float], explained_by: list[str]) -> list[dict]:
     ranked = []
     for upstream in explained_by:  # active upstream failure modes at least as certain as this one
-            ranked.append({"id": upstream, "name": g.nodes[upstream]["name"], "kind": "FailureMode",
-                           "status": "ACTIVE_FAILURE_MODE", "score": round(active[upstream], 2), "prior": None,
-                           "asset_path": _occurs_in_path(g, upstream), "evidence": [], "remedies": []})
+        ranked.append({"id": upstream, "name": g.nodes[upstream]["name"], "kind": "FailureMode",
+                       "status": "ACTIVE_FAILURE_MODE", "score": round(active[upstream], 2), "prior": None,
+                       "asset_path": _occurs_in_path(g, upstream), "evidence": [], "remedies": []})
     for rc in in_neighbors(g, fm, Relation.CAUSES):
         ev = _evaluate(g, rc, Relation.EVIDENCED_BY, states, observations)
         if not ev.evidence or ev.coverage == 0:
@@ -267,6 +267,11 @@ def diagnose_fault(sensor_states: Mapping[str, Any], graph: nx.DiGraph | None = 
     if derived and "fluid_temperature" not in numeric:
         warnings.append(f"fluid_temperature not provided: design value {params['design_fluid_temp_c']} degC "
                         "assumed for NPSH / head calculations")
+    flow = numeric.get("flow")
+    runout = runout_flow_m3h(params["shutoff_head_m"], params["rated_flow_m3h"], params["rated_head_m"])
+    if flow is not None and flow >= RUNOUT_MARGIN * runout:
+        warnings.append(f"flow {flow:g} m3/h is at or beyond the pump curve's run-out ({runout:.0f} m3/h): "
+                        "head ratio not computed; check the flow transmitter")
     derived_keys = [key for key in derived if key in signals and key not in numeric and key not in discrete]
     for key in derived_keys:
         numeric[key] = derived[key]
