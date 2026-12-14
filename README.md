@@ -7,8 +7,10 @@
 ![NetworkX](https://img.shields.io/badge/NetworkX-knowledge%20graph-2C5BB4)
 
 > The version submitted for the challenge is tagged
-> [`submission`](https://github.com/Pankaj837/pump_knowledge_layer/tree/submission). Later commits only add tests,
-> CI and the run-out guard described under *Assumptions and limitations*.
+> [`submission`](https://github.com/Pankaj837/pump_knowledge_layer/tree/submission). Later commits add tests, CI, the
+> run-out guard described under *Assumptions and limitations*, and fixes from an engineering review (deadheading is now
+> detected at any suction pressure, signatures and root-cause evidence are mutually consistent, stricter graph
+> validation, better-grounded LLM context).
 
 A programmatic **semantic-causal diagnostic network** for an industrial centrifugal pump (P-101, cooling-water
 service), written in Python. It turns raw sensor readings into a root-cause diagnosis that you can trace step by step,
@@ -32,7 +34,7 @@ python main.py --scenario cavitation_hot_fluid  # one scenario, human-readable r
 python main.py --scenario seal_leak --json      # raw JSON result
 python main.py --scenario impeller_wear --llm   # grounded LLM prompt (Phase 4)
 python main.py --readings "{\"flow\": 2, \"discharge_pressure\": 1.1, \"motor_current\": 13}"
-python -m pytest -q                             # 27 tests (or: python -m unittest discover -s tests)
+python -m pytest -q                             # 53 tests (or: python -m unittest discover -s tests)
 ```
 
 Use from Python:
@@ -61,7 +63,7 @@ print(format_report(result))          # result itself is a JSON-serialisable dic
 | `scenarios.py` | - | 13 physically consistent test snapshots with expected answers |
 | `main.py` | - | CLI demo; regenerates exports, figures, docs and per-scenario results |
 | `reference_doc.py` | - | Generates `docs/KNOWLEDGE_BASE.md` from the graph |
-| `tests/` | - | 27 unit and regression tests, run by GitHub Actions with all 13 scenarios on every push |
+| `tests/` | - | 53 unit and regression tests, run by GitHub Actions with all 13 scenarios on every push |
 | `docs/LLM_Integration_Essay.md` | 4 | One-page essay: grounding LLMs with the causal graph |
 | `docs/KNOWLEDGE_BASE.md` | 1 | Auto-generated data dictionary (every sensor, limit, signature, cause) |
 | `docs/EXAMPLE_LLM_PROMPT.md` | 4 | A complete grounded LLM prompt for one scenario |
@@ -100,7 +102,10 @@ Process line: `TK-100 → STR-100 → HV-101 → P-101 → NRV-102 → HV-102`.
 
 **Relationships**: 15 typed relations, each with a declared domain and range. `validate_graph()` rejects any edge that
 violates the schema (for example *Sensor causes FailureMode*). It also rejects cycles in the hierarchy or in fault
-propagation, failure modes without a key symptom or root cause, and symptoms observed by more than one signal.
+propagation, failure modes without a key symptom, a root cause or exactly one location, root causes that cause nothing
+or have a prior outside [0, 1], symptoms observed by more than one signal or in a state their signal's alarm limits can
+never produce, duplicate signal keys, non-increasing alarm limits, and signature edges without a positive weight.
+Dangling references in the knowledge base raise a `ValueError` naming the missing node.
 
 | Relation | From → To |
 |---|---|
@@ -116,7 +121,7 @@ propagation, failure modes without a key symptom or root cause, and symptoms obs
 
 ## Phase 2: Graph build
 
-`build_graph()` creates one typed `networkx.DiGraph` (**162 nodes, 270 edges**) with two layers:
+`build_graph()` creates one typed `networkx.DiGraph` (**162 nodes, 269 edges**) with two layers:
 
 * **Structural:** functional locations → equipment → components ← sensors → alarms
 
@@ -156,26 +161,29 @@ engine does not force a guess), or `NOT_RUNNING` (motor current below the runnin
 
 | Failure mode | Signature (key symptoms in bold) | Physics |
 |---|---|---|
-| Cavitation | **NPSH margin LOW**, suction P LOW, radial vib HIGH, head ratio LOW | p at impeller eye → p_vapour, bubble collapse, head breakdown |
-| Deadheading | **flow LL**, **discharge P HIGH**, **current LOW**, seal temp HIGH, head ratio NORMAL | Radial pump power is *minimum* at shut-off, so current falls; the energy heats the trapped liquid |
+| Cavitation | **NPSH margin LOW**, suction P LOW, radial vib HIGH, head ratio LOW, discharge P LOW | p at impeller eye → p_vapour, bubble collapse, head breakdown. Flow is left out: it falls for a suction restriction but rises for run-out |
+| Deadheading | **flow LL**, **head ratio NORMAL**, discharge P HIGH, current LOW, seal temp HIGH | The pump still makes its full shut-off head (so it is found at any suction pressure); radial pump power is *minimum* at shut-off, so current falls; the energy heats the trapped liquid |
 | Dry running | **flow LL**, **discharge P LOW**, current LOW, head ratio LOW, seal temp HIGH | No liquid gives no head and no load; the seal loses its film |
 | Impeller / wear-ring wear | **head ratio LOW**, **NPSH NORMAL**, **current NORMAL** | Internal recirculation; the healthy NPSH margin separates it from cavitation |
 | Misalignment | **axial vib HIGH**, radial vib HIGH, bearing temp HIGH | Coupling reaction forces, mainly axial |
-| Imbalance | **radial vib HIGH**, **NPSH NORMAL**, axial NORMAL, bearing temp NORMAL | F = m·e·ω² at 1×; hydraulics unaffected |
+| Imbalance | **radial vib HIGH**, **NPSH NORMAL**, axial NORMAL, bearing temp NORMAL, head ratio NORMAL | F = m·e·ω² at 1×; hydraulics unaffected |
 | Bearing degradation | **bearing temp HIGH**, radial vib HIGH | Friction and defect impacts |
 | Seal leakage | **leak detector ON**, seal temp HIGH | Face gap opens |
 | Motor overload | **current HIGH**, winding temp HIGH | Power rises with flow (runout), drag or voltage problems |
 
 Limits follow recognised practice: ISO 10816-3 Group 2 (4.5 / 7.1 mm/s), API 610 Preferred Operating Region (70–120 % of
-BEP), and Class F insulation (155 °C). The discharge-pressure NORMAL band is derived from the pump curve across the POR.
+BEP), and Class F insulation (155 °C). Across the POR the pump curve gives 6.05–6.98 bar(a) discharge pressure at the
+design suction pressure of 1.6 bar(a); the NORMAL band 5.6–7.2 bar(a) brackets it with about 0.4 bar allowance for
+suction-pressure variation. Because absolute discharge pressure moves with suction pressure, the deadheading and
+impeller-wear signatures rely on the physics-derived head ratio instead.
 
 ### Results (all 13 scenarios pass)
 
 | Scenario | Primary diagnosis | Top root cause |
 |---|---|---|
 | healthy | HEALTHY | - |
-| cavitation_clogged_strainer | Cavitation (0.90) | Clogged suction strainer (SUPPORTED) |
-| cavitation_hot_fluid | Cavitation (0.70) | High fluid temperature (SUPPORTED). *Suction pressure reads NORMAL; only the derived NPSH margin reveals the fault.* |
+| cavitation_clogged_strainer | Cavitation (1.00) | Clogged suction strainer (SUPPORTED) |
+| cavitation_hot_fluid | Cavitation (0.78) | High fluid temperature (SUPPORTED). *Suction pressure reads NORMAL; only the derived NPSH margin reveals the fault.* |
 | dry_running_empty_tank | Dry running (1.00) | Empty suction tank (SUPPORTED) |
 | deadhead_closed_discharge | Deadheading (1.00) | Closed discharge valve (UNVERIFIED, no valve-position sensor) |
 | misalignment_with_bearing_distress | Misalignment (1.00) + bearing degradation as SECONDARY | Improper alignment |
@@ -184,7 +192,7 @@ BEP), and Class F insulation (155 °C). The discharge-pressure NORMAL band is de
 | seal_leak | Seal leakage (1.00) | Seal face wear |
 | impeller_wear | Hydraulic degradation (0.80) | Wear-ring clearance |
 | motor_overload_runout | Motor overload (1.00) | Runout operation (SUPPORTED) |
-| discrete_states_input | Cavitation (0.60), NPSH not measurable | Throttled suction valve (PARTIAL) |
+| discrete_states_input | Cavitation (0.56), NPSH not measurable | Throttled suction valve (PARTIAL) |
 | pump_stopped | NOT_RUNNING | - |
 
 Example report (`python main.py --scenario deadhead_closed_discharge`):
@@ -192,14 +200,14 @@ Example report (`python main.py --scenario deadhead_closed_discharge`):
 ```
 Status    : FAULT_DETECTED   Priority: CRITICAL
 Alarms    : [MEDIUM] Discharge pressure HIGH (> 7.2 bar(a)); [HIGH] Discharge flow LOW_LOW (< 10.0 m3/h); ...
-Physics   : npsh_margin=4.244, head_measured_m=60.015, head_curve_m=59.991, head_ratio=1.0
+Physics   : npsh_available_m=16.977, npsh_required_m=4.0, npsh_margin=4.244, head_measured_m=60.015, head_curve_m=59.991, head_ratio=1.0
 
 1. Deadheading (blocked discharge)  confidence=1.00  severity=CRITICAL  PRIMARY
    - flow                       expected LOW_LOW   observed LOW_LOW   3.0 m3/h         MATCH
+   - head_ratio                 expected NORMAL    observed NORMAL    1.0 -            MATCH
    - discharge_pressure         expected HIGH      observed HIGH      7.56 bar(a)      MATCH
    - motor_current              expected LOW       observed LOW       18.0 A           MATCH
    - seal_chamber_temperature   expected HIGH      observed HIGH      78.0 degC        MATCH
-   - head_ratio                 expected NORMAL    observed NORMAL    1.0 -            MATCH
    Chain [UNVERIFIED]: Closed discharge valve @ Plant1/Utilities/CoolingWater/HV-102 --causes--> Deadheading ...
    Actions:
      [IMMEDIATE] Open the discharge valve / restore the discharge path; verify minimum-flow bypass is open
@@ -211,9 +219,11 @@ Ruled out : Cavitation; ...; Motor overload
 ## Phase 4: LLM integration
 
 See **[docs/LLM_Integration_Essay.md](docs/LLM_Integration_Essay.md)**. `llm_context.py` implements the retrieval side:
-`retrieve_subgraph()` selects only the diagnosis-relevant triples (for example 50 of 270 for the strainer case), and
-`build_llm_context()` produces a provider-independent prompt. In that prompt every fact cites a node id, and the rules
-forbid inventing facts or upgrading unverified causes. A complete example is in
+`retrieve_subgraph()` selects only the diagnosis-relevant triples (for example 65 of 269 for the strainer case: the
+failure modes, their symptoms and sensors, the candidate root causes with the sensors behind their evidence, locations,
+actions and the active alarms), and `build_llm_context()` produces a provider-independent prompt. In that prompt every
+fact cites a node id, each root cause carries its description and per-sensor evidence, and the rules forbid inventing
+facts or actions and upgrading unverified causes. A complete example is in
 [docs/EXAMPLE_LLM_PROMPT.md](docs/EXAMPLE_LLM_PROMPT.md); `python main.py` writes one for every scenario to `output/llm_context/`.
 
 ## Assumptions and limitations

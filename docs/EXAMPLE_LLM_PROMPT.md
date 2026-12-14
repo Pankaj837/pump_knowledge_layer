@@ -12,6 +12,7 @@ Rules:
 2. Cite the node id in square brackets for every factual claim, e.g. [FM-CAVITATION], [PT-101].
 3. Keep the engine's confidence values and root-cause statuses; do not upgrade an UNVERIFIED cause to confirmed.
 4. If the context is insufficient to conclude something, say so explicitly and name the missing measurement.
+5. Recommend only the actions listed in the context; do not add new ones.
 
 # CONTEXT
 
@@ -61,25 +62,33 @@ Rules:
 ## Diagnoses (ranked)
 
 ### [FM-CAVITATION] Cavitation
-- confidence 0.9, evidence coverage 1.0, severity HIGH, role PRIMARY
+- confidence 1.0, evidence coverage 1.0, severity HIGH, role PRIMARY
 - location: Plant1/Utilities/CoolingWater/P-101/IMPELLER
-- mechanism: When the absolute pressure at the impeller eye approaches the fluid's vapour pressure (NPSHa approaching NPSH3), vapour bubbles form and then collapse violently in higher-pressure regions. The implosions cause broadband vibration and noise, pit the vanes, and vapour blocking the passages breaks down the developed head and flow.
+- mechanism: When the absolute pressure at the impeller eye approaches the fluid's vapour pressure (NPSHa approaching NPSH3), vapour bubbles form and then collapse violently in higher-pressure regions. The implosions cause broadband vibration and noise, pit the vanes, and vapour blocking the passages breaks down the developed head. Flow does not discriminate cavitation: it falls when the cause is a suction restriction but is high when the cause is run-out (NPSH3 rises with flow).
 - evidence:
   - [NPSH-101] npsh_margin: expected LOW, observed LOW_LOW (1.084 -) -> MATCH
   - [PT-101] suction_pressure: expected LOW, observed LOW_LOW (0.45 bar(a)) -> MATCH
   - [VT-101] radial_vibration: expected HIGH, observed HIGH (6.2 mm/s) -> MATCH
   - [HEAD-101] head_ratio: expected LOW, observed LOW (0.849 -) -> MATCH
   - [PT-102] discharge_pressure: expected LOW, observed LOW (4.92 bar(a)) -> MATCH
-  - [FT-101] flow: expected LOW, observed NORMAL (78.0 m3/h) -> ABSENT
 - causal chains:
   - (SUPPORTED) Clogged suction strainer @ Plant1/Utilities/CoolingWater/STR-100 --causes--> Cavitation --manifests_as--> NPSH margin ratio LOW [NPSH-101], Suction pressure LOW [PT-101], DE bearing radial vibration HIGH [VT-101], Head ratio vs. OEM curve LOW [HEAD-101], Discharge pressure LOW [PT-102]  nodes: RC-STRAINER-CLOGGED -> FM-CAVITATION -> {SYM:npsh_margin:LOW, SYM:suction_pressure:LOW, SYM:radial_vibration:HIGH, SYM:head_ratio:LOW, SYM:discharge_pressure:LOW}
   - (PARTIAL) Partially closed suction valve @ Plant1/Utilities/CoolingWater/HV-101 --causes--> Cavitation --manifests_as--> NPSH margin ratio LOW [NPSH-101], Suction pressure LOW [PT-101], DE bearing radial vibration HIGH [VT-101], Head ratio vs. OEM curve LOW [HEAD-101], Discharge pressure LOW [PT-102]  nodes: RC-SUCTION-VALVE-THROTTLED -> FM-CAVITATION -> {SYM:npsh_margin:LOW, SYM:suction_pressure:LOW, SYM:radial_vibration:HIGH, SYM:head_ratio:LOW, SYM:discharge_pressure:LOW}
 - root causes:
-  - [RC-STRAINER-CLOGGED] Clogged suction strainer: SUPPORTED (score 1.0)
-  - [RC-SUCTION-VALVE-THROTTLED] Partially closed suction valve: PARTIAL (score 0.43)
-  - [RC-LOW-TANK-LEVEL] Low suction tank level: RULED_OUT (score 0.0)
-  - [RC-RUNOUT] Runout operation (low system resistance): RULED_OUT (score 0.0)
-  - [RC-HIGH-FLUID-TEMP] High fluid temperature: RULED_OUT (score 0.0)
+  - [RC-STRAINER-CLOGGED] Clogged suction strainer: SUPPORTED (score 1.0) - Debris on the strainer adds suction-side pressure loss, lowering NPSHa.
+    - evidence [PDT-100] strainer_dp: expected HIGH, observed HIGH -> MATCH
+  - [RC-SUCTION-VALVE-THROTTLED] Partially closed suction valve: PARTIAL (score 0.43) - A throttled suction valve adds pressure loss after the strainer. Confirmed by elimination: low suction pressure with normal strainer DP, tank level and fluid temperature.
+    - evidence [PT-101] suction_pressure: expected LOW, observed LOW_LOW -> MATCH
+    - evidence [PDT-100] strainer_dp: expected NORMAL, observed HIGH -> CONTRADICTS
+    - evidence [LT-100] suction_tank_level: expected NORMAL, observed NORMAL -> MATCH
+    - evidence [TT-102] fluid_temperature: expected NORMAL, observed NORMAL -> MATCH
+  - [RC-LOW-TANK-LEVEL] Low suction tank level: RULED_OUT (score 0.0) - Reduced static head (and possible vortexing) lowers NPSHa.
+    - evidence [LT-100] suction_tank_level: expected LOW, observed NORMAL -> ABSENT
+  - [RC-RUNOUT] Runout operation (low system resistance): RULED_OUT (score 0.0) - Flow far beyond rated raises NPSH3, suction losses and absorbed power.
+    - evidence [FT-101] flow: expected HIGH, observed NORMAL -> ABSENT
+    - evidence [PT-102] discharge_pressure: expected LOW, observed LOW -> MATCH
+  - [RC-HIGH-FLUID-TEMP] High fluid temperature: RULED_OUT (score 0.0) - Vapour pressure rises steeply with temperature, consuming the NPSH margin.
+    - evidence [TT-102] fluid_temperature: expected HIGH, observed NORMAL -> ABSENT
 - recommended actions:
   - [A-LIMIT-FLOW] IMMEDIATE: Temporarily reduce flow (throttle discharge) to cut suction-side losses until the cause is removed
   - [A-NPSH-CHECK] DIAGNOSTIC: Recalculate NPSHa vs. NPSH3 at the actual flow and fluid temperature
@@ -96,9 +105,8 @@ Rules:
 - [FM-IMPELLER-WEAR] Hydraulic degradation (impeller / wear-ring wear): key symptom 'NPSH margin ratio NORMAL' not present (observed LOW_LOW)
 - [FM-OVERLOAD] Motor overload: key symptom 'Motor current HIGH' not present (observed NORMAL)
 
-## Knowledge-graph facts (50 triples retrieved)
+## Knowledge-graph facts (65 triples retrieved)
 - [FM-CAVITATION] manifests_as [SYM:discharge_pressure:LOW]
-- [FM-CAVITATION] manifests_as [SYM:flow:LOW]
 - [FM-CAVITATION] manifests_as [SYM:head_ratio:LOW]
 - [FM-CAVITATION] manifests_as [SYM:npsh_margin:LOW]
 - [FM-CAVITATION] manifests_as [SYM:radial_vibration:HIGH]
@@ -110,10 +118,19 @@ Rules:
 - [HEAD-101] derived_from [FT-101]
 - [HEAD-101] derived_from [PT-101]
 - [HEAD-101] derived_from [PT-102]
+- [HEAD-101] derived_from [TT-102]
+- [HEAD-101] triggers [ALM:HEAD-101-L]
 - [HV-101] feeds [P-101]
+- [LT-100] monitors [TK-100]
 - [NPSH-101] derived_from [FT-101]
 - [NPSH-101] derived_from [PT-101]
+- [NPSH-101] derived_from [TT-102]
+- [NPSH-101] triggers [ALM:NPSH-101-LL]
 - [P-101] has_component [P-101.IMPELLER]
+- [PDT-100] monitors [STR-100]
+- [PDT-100] triggers [ALM:PDT-100-H]
+- [PT-101] triggers [ALM:PT-101-LL]
+- [PT-102] triggers [ALM:PT-102-L]
 - [RC-HIGH-FLUID-TEMP] causes [FM-CAVITATION]
 - [RC-HIGH-FLUID-TEMP] evidenced_by [SYM:fluid_temperature:HIGH]
 - [RC-HIGH-FLUID-TEMP] located_in [P-101]
@@ -141,12 +158,19 @@ Rules:
 - [STR-100] feeds [HV-101]
 - [SYM:discharge_pressure:LOW] observed_by [PT-102]
 - [SYM:flow:HIGH] observed_by [FT-101]
-- [SYM:flow:LOW] observed_by [FT-101]
+- [SYM:fluid_temperature:HIGH] observed_by [TT-102]
+- [SYM:fluid_temperature:NORMAL] observed_by [TT-102]
 - [SYM:head_ratio:LOW] observed_by [HEAD-101]
 - [SYM:npsh_margin:LOW] observed_by [NPSH-101]
 - [SYM:radial_vibration:HIGH] observed_by [VT-101]
+- [SYM:strainer_dp:HIGH] observed_by [PDT-100]
+- [SYM:strainer_dp:NORMAL] observed_by [PDT-100]
 - [SYM:suction_pressure:LOW] observed_by [PT-101]
+- [SYM:suction_tank_level:LOW] observed_by [LT-100]
+- [SYM:suction_tank_level:NORMAL] observed_by [LT-100]
 - [TK-100] feeds [STR-100]
+- [TT-102] monitors [P-101]
+- [VT-101] triggers [ALM:VT-101-H]
 
 # TASK
 Write the report with these sections:

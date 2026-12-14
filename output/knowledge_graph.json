@@ -128,20 +128,22 @@
     {
       "id": "P-101.BRG-DE",
       "node_type": "Component",
-      "name": "Drive-end bearing",
+      "name": "Drive-end (thrust) bearing",
       "component_class": "RollingBearing",
       "parameters": {
-        "type": "6310 C3"
+        "type": "7310 BECBM pair",
+        "function": "thrust"
       },
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/BRG-DE"
     },
     {
       "id": "P-101.BRG-NDE",
       "node_type": "Component",
-      "name": "Non-drive-end bearing",
+      "name": "Non-drive-end (radial) bearing",
       "component_class": "RollingBearing",
       "parameters": {
-        "type": "7310 BECBM pair"
+        "type": "6310 C3",
+        "function": "radial"
       },
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/BRG-NDE"
     },
@@ -237,7 +239,7 @@
       "hi": 7.2,
       "hi_hi": 8.0,
       "normal_value": 6.5,
-      "note": "NORMAL band = pump curve over the Preferred Operating Region",
+      "note": "NORMAL band brackets the curve pressure over the POR (6.05-6.98 bar(a) at 1.6 bar(a) suction)",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/CASING/PT-102"
     },
     {
@@ -919,7 +921,7 @@
       "name": "Cavitation",
       "severity": "HIGH",
       "description": "Vapour bubbles form at the impeller eye and collapse inside the impeller.",
-      "physics": "When the absolute pressure at the impeller eye approaches the fluid's vapour pressure (NPSHa approaching NPSH3), vapour bubbles form and then collapse violently in higher-pressure regions. The implosions cause broadband vibration and noise, pit the vanes, and vapour blocking the passages breaks down the developed head and flow."
+      "physics": "When the absolute pressure at the impeller eye approaches the fluid's vapour pressure (NPSHa approaching NPSH3), vapour bubbles form and then collapse violently in higher-pressure regions. The implosions cause broadband vibration and noise, pit the vanes, and vapour blocking the passages breaks down the developed head. Flow does not discriminate cavitation: it falls when the cause is a suction restriction but is high when the cause is run-out (NPSH3 rises with flow)."
     },
     {
       "id": "FM-BEARING",
@@ -951,7 +953,7 @@
       "name": "Mechanical seal leakage",
       "severity": "HIGH",
       "description": "Process fluid escaping across the mechanical seal faces.",
-      "physics": "The seal relies on a thin fluid film between rotating and stationary faces. Face wear, thermal distortion or heat-checking (e.g. after dry running) and elastomer degradation open the gap; leakage trips the leak detector and frictional heat raises the seal-chamber temperature."
+      "physics": "The seal relies on a thin fluid film between rotating and stationary faces. Face wear, thermal distortion or heat-checking (e.g. after dry running) and elastomer degradation open the gap and leakage trips the leak detector. The same loss of a stable face film increases face friction, which raises the seal-chamber temperature."
     },
     {
       "id": "FM-DRY-RUN",
@@ -967,7 +969,7 @@
       "name": "Deadheading (blocked discharge)",
       "severity": "CRITICAL",
       "description": "The pump runs against a closed or blocked discharge.",
-      "physics": "The pump operates at shut-off: pressure rises to the shut-off head while flow is ~zero. For a radial centrifugal pump absorbed power is minimum at shut-off, so motor current FALLS (it does not rise). All absorbed power heats the trapped liquid, so seal-chamber temperature climbs and the liquid can eventually flash to vapour."
+      "physics": "The pump operates at shut-off: with flow ~zero it still develops its full shut-off head, so the head ratio stays NORMAL (this separates it from dry running and from a failed flow transmitter). Discharge pressure = suction pressure + shut-off head, so it reads HIGH unless suction pressure is low. For a radial centrifugal pump absorbed power is minimum at shut-off, so motor current FALLS (it does not rise). All absorbed power heats the trapped liquid, so seal-chamber temperature climbs and the liquid can eventually flash to vapour."
     },
     {
       "id": "FM-IMPELLER-WEAR",
@@ -1019,13 +1021,6 @@
       "key": "discharge_pressure",
       "state": "LOW",
       "name": "Discharge pressure LOW"
-    },
-    {
-      "id": "SYM:flow:LOW",
-      "node_type": "Symptom",
-      "key": "flow",
-      "state": "LOW",
-      "name": "Discharge flow LOW"
     },
     {
       "id": "SYM:bearing_temperature:HIGH",
@@ -1110,6 +1105,13 @@
       "key": "motor_current",
       "state": "NORMAL",
       "name": "Motor current NORMAL"
+    },
+    {
+      "id": "SYM:flow:LOW",
+      "node_type": "Symptom",
+      "key": "flow",
+      "state": "LOW",
+      "name": "Discharge flow LOW"
     },
     {
       "id": "SYM:motor_current:HIGH",
@@ -1800,13 +1802,6 @@
     },
     {
       "source": "FM-CAVITATION",
-      "target": "SYM:flow:LOW",
-      "relation": "manifests_as",
-      "weight": 1,
-      "key_symptom": false
-    },
-    {
-      "source": "FM-CAVITATION",
       "target": "FM-IMPELLER-WEAR",
       "relation": "propagates_to"
     },
@@ -2043,10 +2038,17 @@
     },
     {
       "source": "FM-DEADHEAD",
+      "target": "SYM:head_ratio:NORMAL",
+      "relation": "manifests_as",
+      "weight": 2,
+      "key_symptom": true
+    },
+    {
+      "source": "FM-DEADHEAD",
       "target": "SYM:discharge_pressure:HIGH",
       "relation": "manifests_as",
       "weight": 3,
-      "key_symptom": true
+      "key_symptom": false
     },
     {
       "source": "FM-DEADHEAD",
@@ -2058,13 +2060,6 @@
     {
       "source": "FM-DEADHEAD",
       "target": "SYM:seal_chamber_temperature:HIGH",
-      "relation": "manifests_as",
-      "weight": 1,
-      "key_symptom": false
-    },
-    {
-      "source": "FM-DEADHEAD",
-      "target": "SYM:head_ratio:NORMAL",
       "relation": "manifests_as",
       "weight": 1,
       "key_symptom": false
@@ -2179,11 +2174,6 @@
       "relation": "observed_by"
     },
     {
-      "source": "SYM:flow:LOW",
-      "target": "FT-101",
-      "relation": "observed_by"
-    },
-    {
       "source": "SYM:bearing_temperature:HIGH",
       "target": "TT-101",
       "relation": "observed_by"
@@ -2241,6 +2231,11 @@
     {
       "source": "SYM:motor_current:NORMAL",
       "target": "IT-101",
+      "relation": "observed_by"
+    },
+    {
+      "source": "SYM:flow:LOW",
+      "target": "FT-101",
       "relation": "observed_by"
     },
     {

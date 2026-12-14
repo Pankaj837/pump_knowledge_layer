@@ -100,16 +100,16 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
     kl:component_class "Shaft" ;
     kl:asset_path "Plant1/Utilities/CoolingWater/P-101/SHAFT" .
 <http://example.org/digitwin/instance/P-101.BRG-DE> a kl:Component ;
-    rdfs:label "Drive-end bearing" ;
+    rdfs:label "Drive-end (thrust) bearing" ;
     kl:id "P-101.BRG-DE" ;
     kl:component_class "RollingBearing" ;
-    kl:parameters "{\"type\": \"6310 C3\"}" ;
+    kl:parameters "{\"type\": \"7310 BECBM pair\", \"function\": \"thrust\"}" ;
     kl:asset_path "Plant1/Utilities/CoolingWater/P-101/BRG-DE" .
 <http://example.org/digitwin/instance/P-101.BRG-NDE> a kl:Component ;
-    rdfs:label "Non-drive-end bearing" ;
+    rdfs:label "Non-drive-end (radial) bearing" ;
     kl:id "P-101.BRG-NDE" ;
     kl:component_class "RollingBearing" ;
-    kl:parameters "{\"type\": \"7310 BECBM pair\"}" ;
+    kl:parameters "{\"type\": \"6310 C3\", \"function\": \"radial\"}" ;
     kl:asset_path "Plant1/Utilities/CoolingWater/P-101/BRG-NDE" .
 <http://example.org/digitwin/instance/P-101.SEAL> a kl:Component ;
     rdfs:label "Mechanical seal" ;
@@ -176,7 +176,7 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
     kl:hi "7.2"^^xsd:double ;
     kl:hi_hi "8.0"^^xsd:double ;
     kl:normal_value "6.5"^^xsd:double ;
-    kl:note "NORMAL band = pump curve over the Preferred Operating Region" ;
+    kl:note "NORMAL band brackets the curve pressure over the POR (6.05-6.98 bar(a) at 1.6 bar(a) suction)" ;
     kl:asset_path "Plant1/Utilities/CoolingWater/P-101/CASING/PT-102" .
 <http://example.org/digitwin/instance/ALM%3APT-102-LL> a kl:Alarm ;
     rdfs:label "Discharge pressure LOW_LOW" ;
@@ -676,7 +676,7 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
     kl:id "FM-CAVITATION" ;
     kl:severity "HIGH" ;
     kl:description "Vapour bubbles form at the impeller eye and collapse inside the impeller." ;
-    kl:physics "When the absolute pressure at the impeller eye approaches the fluid's vapour pressure (NPSHa approaching NPSH3), vapour bubbles form and then collapse violently in higher-pressure regions. The implosions cause broadband vibration and noise, pit the vanes, and vapour blocking the passages breaks down the developed head and flow." .
+    kl:physics "When the absolute pressure at the impeller eye approaches the fluid's vapour pressure (NPSHa approaching NPSH3), vapour bubbles form and then collapse violently in higher-pressure regions. The implosions cause broadband vibration and noise, pit the vanes, and vapour blocking the passages breaks down the developed head. Flow does not discriminate cavitation: it falls when the cause is a suction restriction but is high when the cause is run-out (NPSH3 rises with flow)." .
 <http://example.org/digitwin/instance/FM-BEARING> a kl:FailureMode ;
     rdfs:label "Drive-end bearing degradation" ;
     kl:id "FM-BEARING" ;
@@ -700,7 +700,7 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
     kl:id "FM-SEAL-LEAK" ;
     kl:severity "HIGH" ;
     kl:description "Process fluid escaping across the mechanical seal faces." ;
-    kl:physics "The seal relies on a thin fluid film between rotating and stationary faces. Face wear, thermal distortion or heat-checking (e.g. after dry running) and elastomer degradation open the gap; leakage trips the leak detector and frictional heat raises the seal-chamber temperature." .
+    kl:physics "The seal relies on a thin fluid film between rotating and stationary faces. Face wear, thermal distortion or heat-checking (e.g. after dry running) and elastomer degradation open the gap and leakage trips the leak detector. The same loss of a stable face film increases face friction, which raises the seal-chamber temperature." .
 <http://example.org/digitwin/instance/FM-DRY-RUN> a kl:FailureMode ;
     rdfs:label "Dry running (loss of suction)" ;
     kl:id "FM-DRY-RUN" ;
@@ -712,7 +712,7 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
     kl:id "FM-DEADHEAD" ;
     kl:severity "CRITICAL" ;
     kl:description "The pump runs against a closed or blocked discharge." ;
-    kl:physics "The pump operates at shut-off: pressure rises to the shut-off head while flow is ~zero. For a radial centrifugal pump absorbed power is minimum at shut-off, so motor current FALLS (it does not rise). All absorbed power heats the trapped liquid, so seal-chamber temperature climbs and the liquid can eventually flash to vapour." .
+    kl:physics "The pump operates at shut-off: with flow ~zero it still develops its full shut-off head, so the head ratio stays NORMAL (this separates it from dry running and from a failed flow transmitter). Discharge pressure = suction pressure + shut-off head, so it reads HIGH unless suction pressure is low. For a radial centrifugal pump absorbed power is minimum at shut-off, so motor current FALLS (it does not rise). All absorbed power heats the trapped liquid, so seal-chamber temperature climbs and the liquid can eventually flash to vapour." .
 <http://example.org/digitwin/instance/FM-IMPELLER-WEAR> a kl:FailureMode ;
     rdfs:label "Hydraulic degradation (impeller / wear-ring wear)" ;
     kl:id "FM-IMPELLER-WEAR" ;
@@ -749,11 +749,6 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
     rdfs:label "Discharge pressure LOW" ;
     kl:id "SYM:discharge_pressure:LOW" ;
     kl:key "discharge_pressure" ;
-    kl:state "LOW" .
-<http://example.org/digitwin/instance/SYM%3Aflow%3ALOW> a kl:Symptom ;
-    rdfs:label "Discharge flow LOW" ;
-    kl:id "SYM:flow:LOW" ;
-    kl:key "flow" ;
     kl:state "LOW" .
 <http://example.org/digitwin/instance/SYM%3Abearing_temperature%3AHIGH> a kl:Symptom ;
     rdfs:label "DE bearing temperature HIGH" ;
@@ -815,6 +810,11 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
     kl:id "SYM:motor_current:NORMAL" ;
     kl:key "motor_current" ;
     kl:state "NORMAL" .
+<http://example.org/digitwin/instance/SYM%3Aflow%3ALOW> a kl:Symptom ;
+    rdfs:label "Discharge flow LOW" ;
+    kl:id "SYM:flow:LOW" ;
+    kl:key "flow" ;
+    kl:state "LOW" .
 <http://example.org/digitwin/instance/SYM%3Amotor_current%3AHIGH> a kl:Symptom ;
     rdfs:label "Motor current HIGH" ;
     kl:id "SYM:motor_current:HIGH" ;
@@ -1081,8 +1081,6 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
 <http://example.org/digitwin/instance/FM-CAVITATION> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Ahead_ratio%3ALOW> ; kl:relation "manifests_as" ; kl:weight "1.0"^^xsd:double ; kl:keySymptom "false"^^xsd:boolean ] .
 <http://example.org/digitwin/instance/FM-CAVITATION> kl:manifests_as <http://example.org/digitwin/instance/SYM%3Adischarge_pressure%3ALOW> .
 <http://example.org/digitwin/instance/FM-CAVITATION> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Adischarge_pressure%3ALOW> ; kl:relation "manifests_as" ; kl:weight "1.0"^^xsd:double ; kl:keySymptom "false"^^xsd:boolean ] .
-<http://example.org/digitwin/instance/FM-CAVITATION> kl:manifests_as <http://example.org/digitwin/instance/SYM%3Aflow%3ALOW> .
-<http://example.org/digitwin/instance/FM-CAVITATION> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Aflow%3ALOW> ; kl:relation "manifests_as" ; kl:weight "1.0"^^xsd:double ; kl:keySymptom "false"^^xsd:boolean ] .
 <http://example.org/digitwin/instance/FM-CAVITATION> kl:propagates_to <http://example.org/digitwin/instance/FM-IMPELLER-WEAR> .
 <http://example.org/digitwin/instance/FM-CAVITATION> kl:propagates_to <http://example.org/digitwin/instance/FM-SEAL-LEAK> .
 <http://example.org/digitwin/instance/FM-CAVITATION> kl:mitigated_by <http://example.org/digitwin/instance/A-LIMIT-FLOW> .
@@ -1141,14 +1139,14 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:occurs_in <http://example.org/digitwin/instance/P-101> .
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:manifests_as <http://example.org/digitwin/instance/SYM%3Aflow%3ALOW_LOW> .
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Aflow%3ALOW_LOW> ; kl:relation "manifests_as" ; kl:weight "3.0"^^xsd:double ; kl:keySymptom "true"^^xsd:boolean ] .
+<http://example.org/digitwin/instance/FM-DEADHEAD> kl:manifests_as <http://example.org/digitwin/instance/SYM%3Ahead_ratio%3ANORMAL> .
+<http://example.org/digitwin/instance/FM-DEADHEAD> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Ahead_ratio%3ANORMAL> ; kl:relation "manifests_as" ; kl:weight "2.0"^^xsd:double ; kl:keySymptom "true"^^xsd:boolean ] .
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:manifests_as <http://example.org/digitwin/instance/SYM%3Adischarge_pressure%3AHIGH> .
-<http://example.org/digitwin/instance/FM-DEADHEAD> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Adischarge_pressure%3AHIGH> ; kl:relation "manifests_as" ; kl:weight "3.0"^^xsd:double ; kl:keySymptom "true"^^xsd:boolean ] .
+<http://example.org/digitwin/instance/FM-DEADHEAD> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Adischarge_pressure%3AHIGH> ; kl:relation "manifests_as" ; kl:weight "3.0"^^xsd:double ; kl:keySymptom "false"^^xsd:boolean ] .
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:manifests_as <http://example.org/digitwin/instance/SYM%3Amotor_current%3ALOW> .
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Amotor_current%3ALOW> ; kl:relation "manifests_as" ; kl:weight "2.0"^^xsd:double ; kl:keySymptom "false"^^xsd:boolean ] .
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:manifests_as <http://example.org/digitwin/instance/SYM%3Aseal_chamber_temperature%3AHIGH> .
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Aseal_chamber_temperature%3AHIGH> ; kl:relation "manifests_as" ; kl:weight "1.0"^^xsd:double ; kl:keySymptom "false"^^xsd:boolean ] .
-<http://example.org/digitwin/instance/FM-DEADHEAD> kl:manifests_as <http://example.org/digitwin/instance/SYM%3Ahead_ratio%3ANORMAL> .
-<http://example.org/digitwin/instance/FM-DEADHEAD> kl:signatureEntry [ kl:symptom <http://example.org/digitwin/instance/SYM%3Ahead_ratio%3ANORMAL> ; kl:relation "manifests_as" ; kl:weight "1.0"^^xsd:double ; kl:keySymptom "false"^^xsd:boolean ] .
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:mitigated_by <http://example.org/digitwin/instance/A-OPEN-DISCHARGE> .
 <http://example.org/digitwin/instance/FM-DEADHEAD> kl:mitigated_by <http://example.org/digitwin/instance/A-STOP-PUMP> .
 <http://example.org/digitwin/instance/FM-IMPELLER-WEAR> kl:occurs_in <http://example.org/digitwin/instance/P-101.IMPELLER> .
@@ -1175,7 +1173,6 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
 <http://example.org/digitwin/instance/SYM%3Aradial_vibration%3AHIGH> kl:observed_by <http://example.org/digitwin/instance/VT-101> .
 <http://example.org/digitwin/instance/SYM%3Ahead_ratio%3ALOW> kl:observed_by <http://example.org/digitwin/instance/HEAD-101> .
 <http://example.org/digitwin/instance/SYM%3Adischarge_pressure%3ALOW> kl:observed_by <http://example.org/digitwin/instance/PT-102> .
-<http://example.org/digitwin/instance/SYM%3Aflow%3ALOW> kl:observed_by <http://example.org/digitwin/instance/FT-101> .
 <http://example.org/digitwin/instance/SYM%3Abearing_temperature%3AHIGH> kl:observed_by <http://example.org/digitwin/instance/TT-101> .
 <http://example.org/digitwin/instance/SYM%3Aaxial_vibration%3AHIGH> kl:observed_by <http://example.org/digitwin/instance/VT-102> .
 <http://example.org/digitwin/instance/SYM%3Anpsh_margin%3ANORMAL> kl:observed_by <http://example.org/digitwin/instance/NPSH-101> .
@@ -1188,6 +1185,7 @@ kl:remedied_by a owl:ObjectProperty ; rdfs:domain kl:RootCause ; rdfs:range kl:M
 <http://example.org/digitwin/instance/SYM%3Amotor_current%3ALOW> kl:observed_by <http://example.org/digitwin/instance/IT-101> .
 <http://example.org/digitwin/instance/SYM%3Adischarge_pressure%3AHIGH> kl:observed_by <http://example.org/digitwin/instance/PT-102> .
 <http://example.org/digitwin/instance/SYM%3Amotor_current%3ANORMAL> kl:observed_by <http://example.org/digitwin/instance/IT-101> .
+<http://example.org/digitwin/instance/SYM%3Aflow%3ALOW> kl:observed_by <http://example.org/digitwin/instance/FT-101> .
 <http://example.org/digitwin/instance/SYM%3Amotor_current%3AHIGH> kl:observed_by <http://example.org/digitwin/instance/IT-101> .
 <http://example.org/digitwin/instance/SYM%3Amotor_winding_temperature%3AHIGH> kl:observed_by <http://example.org/digitwin/instance/TT-103> .
 <http://example.org/digitwin/instance/RC-STRAINER-CLOGGED> kl:causes <http://example.org/digitwin/instance/FM-CAVITATION> .

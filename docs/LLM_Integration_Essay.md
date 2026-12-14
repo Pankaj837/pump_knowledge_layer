@@ -20,8 +20,8 @@ GraphRAG).
 
 1. **Detect.** `diagnose_fault(sensor_states)` returns ranked failure modes, evidence, causal chains and actions.
 2. **Retrieve.** `retrieve_subgraph()` collects only the nodes relevant to this diagnosis: the failure modes, their
-   symptoms and sensors, candidate root causes and their locations, and the actions. For the clogged-strainer case that
-   is about 50 triples out of 270. Irrelevant knowledge (for example motor overload) is left out, so the prompt stays
+   symptoms and sensors, candidate root causes with their locations and the sensors behind their evidence, the actions
+   and the active alarms. For the clogged-strainer case that is about 65 triples out of 269. Irrelevant knowledge (for example motor overload) is left out, so the prompt stays
    small and on-topic.
 3. **Serialise.** `build_llm_context()` renders the snapshot, physics-derived values with their formulas, alarms, the
    mechanism text of each failure mode, and the retrieved triples. Every fact carries its node id.
