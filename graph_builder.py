@@ -15,6 +15,7 @@ exported to JSON (lossless round trip), RDF/Turtle, and PNG figures.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from urllib.parse import quote
 
@@ -67,17 +68,23 @@ def _add_edge(g: nx.DiGraph, src: str, dst: str, relation: Relation, **attrs) ->
     g.add_edge(src, dst, relation=relation.value, **attrs)
 
 
+def _asset_path(g: nx.DiGraph, node_id: str, referrer: str) -> str:
+    """Asset path of an already-added node; a dangling reference is a ValueError, not a KeyError."""
+    if node_id not in g:
+        raise ValueError(f"{referrer} refers to unknown node '{node_id}'")
+    return g.nodes[node_id]["asset_path"]
+
+
 def _add_structure(g: nx.DiGraph, kb: KnowledgeBase) -> None:
-    paths: dict[str, str] = {}
     for loc in kb.locations:  # parents are listed before children
-        paths[loc.id] = f"{paths[loc.parent]}/{loc.id}" if loc.parent else loc.id
-        _add_node(g, loc.id, NodeType.FUNCTIONAL_LOCATION, name=loc.name, level=loc.level, asset_path=paths[loc.id])
+        path = f"{_asset_path(g, loc.parent, loc.id)}/{loc.id}" if loc.parent else loc.id
+        _add_node(g, loc.id, NodeType.FUNCTIONAL_LOCATION, name=loc.name, level=loc.level, asset_path=path)
         if loc.parent:
             _add_edge(g, loc.parent, loc.id, Relation.CONTAINS)
 
     for eq in kb.equipment:
         _add_node(g, eq.id, NodeType.EQUIPMENT, name=eq.name, equipment_class=eq.equipment_class,
-                  parameters=dict(eq.parameters), asset_path=f"{paths[eq.location]}/{eq.id}")
+                  parameters=dict(eq.parameters), asset_path=f"{_asset_path(g, eq.location, eq.id)}/{eq.id}")
         _add_edge(g, eq.location, eq.id, Relation.CONTAINS)
     for eq in kb.equipment:
         for downstream in eq.feeds:
@@ -86,7 +93,7 @@ def _add_structure(g: nx.DiGraph, kb: KnowledgeBase) -> None:
     for comp in kb.components:
         local = comp.id.split(".", 1)[-1]
         _add_node(g, comp.id, NodeType.COMPONENT, name=comp.name, component_class=comp.component_class,
-                  parameters=dict(comp.parameters), asset_path=f"{g.nodes[comp.equipment]['asset_path']}/{local}")
+                  parameters=dict(comp.parameters), asset_path=f"{_asset_path(g, comp.equipment, comp.id)}/{local}")
         _add_edge(g, comp.equipment, comp.id, Relation.HAS_COMPONENT)
 
 
@@ -112,14 +119,14 @@ def _add_sensors_and_alarms(g: nx.DiGraph, kb: KnowledgeBase) -> None:
     for s in kb.sensors:
         _add_node(g, s.tag, NodeType.SENSOR, key=s.key, name=s.name, measurand=s.measurand, unit=s.unit,
                   lo_lo=s.lo_lo, lo=s.lo, hi=s.hi, hi_hi=s.hi_hi, normal_value=s.normal_value, note=s.note,
-                  asset_path=f"{g.nodes[s.monitors]['asset_path']}/{s.tag}")
+                  asset_path=f"{_asset_path(g, s.monitors, s.tag)}/{s.tag}")
         _add_edge(g, s.tag, s.monitors, Relation.MONITORS)
         _add_alarms(g, s)
 
     for v in kb.virtual_sensors:
         _add_node(g, v.tag, NodeType.VIRTUAL_SENSOR, key=v.key, name=v.name, unit=v.unit, formula=v.formula,
                   lo_lo=v.lo_lo, lo=v.lo, hi=v.hi, hi_hi=v.hi_hi, note=v.note,
-                  asset_path=f"{g.nodes[kb.primary_equipment]['asset_path']}/{v.tag}")
+                  asset_path=f"{_asset_path(g, kb.primary_equipment, v.tag)}/{v.tag}")
         for src in v.derived_from:
             _add_edge(g, v.tag, src, Relation.DERIVED_FROM)
         _add_alarms(g, v)
@@ -193,23 +200,78 @@ def validate_graph(g: nx.DiGraph) -> list[str]:
         if g.nodes[v].get("node_type") not in rng:
             problems.append(f"edge {u} -[{rel}]-> {v}: range {g.nodes[v].get('node_type')} not allowed")
 
+    _validate_signals(g, problems)
+    _validate_weighted_edges(g, problems)
+
     for n in nodes_of_type(g, NodeType.FAILURE_MODE):
+        if len(out_neighbors(g, n, Relation.OCCURS_IN)) != 1:
+            problems.append(f"failure mode {n} must occur in exactly one equipment or component")
         symptoms = out_neighbors(g, n, Relation.MANIFESTS_AS)
         if not symptoms:
             problems.append(f"failure mode {n} has no symptoms")
-        elif not any(g.edges[n, s]["key_symptom"] for s in symptoms):
+        elif not any(g.edges[n, s].get("key_symptom") for s in symptoms):
             problems.append(f"failure mode {n} has no key symptom")
         if not in_neighbors(g, n, Relation.CAUSES):
             problems.append(f"failure mode {n} has no root cause")
+    for n in nodes_of_type(g, NodeType.ROOT_CAUSE):
+        if not out_neighbors(g, n, Relation.CAUSES):
+            problems.append(f"root cause {n} causes no failure mode")
+        prior = g.nodes[n].get("prior")
+        if not isinstance(prior, (int, float)) or not 0.0 <= prior <= 1.0:
+            problems.append(f"root cause {n}: prior {prior!r} must be a number in [0, 1]")
     for n in nodes_of_type(g, NodeType.SYMPTOM):
-        if len(out_neighbors(g, n, Relation.OBSERVED_BY)) != 1:
+        observers = out_neighbors(g, n, Relation.OBSERVED_BY)
+        if len(observers) != 1:
             problems.append(f"symptom {n} must be observed by exactly one signal")
+            continue
+        signal, state = g.nodes[observers[0]], g.nodes[n].get("state")
+        if g.nodes[n].get("key") != signal.get("key"):
+            problems.append(f"symptom {n}: key {g.nodes[n].get('key')!r} differs from its signal's key {signal.get('key')!r}")
+        needed = _REACHABLE_WITH.get(state)
+        if needed and all(signal.get(f) is None for f in needed):
+            problems.append(f"symptom {n}: state {state} can never be observed - {observers[0]} has no "
+                            f"{' or '.join(needed)} limit")
 
     for rel in (Relation.CONTAINS, Relation.HAS_COMPONENT, Relation.PROPAGATES_TO, Relation.FEEDS):
         sub = nx.DiGraph([(u, v) for u, v, r in g.edges(data="relation") if r == rel.value])
         if not nx.is_directed_acyclic_graph(sub):
             problems.append(f"relation '{rel.value}' contains a cycle")
     return problems
+
+
+_SIGNAL_TYPES = (NodeType.SENSOR.value, NodeType.VIRTUAL_SENSOR.value)
+# Limit fields that make a state reachable from a numeric reading (a value below lo_lo is LOW_LOW,
+# which still MATCHes an expected LOW, so LOW only needs one of the two lower limits).
+_REACHABLE_WITH = {State.LOW_LOW.value: ("lo_lo",), State.LOW.value: ("lo", "lo_lo"),
+                   State.HIGH.value: ("hi", "hi_hi"), State.HIGH_HIGH.value: ("hi_hi",)}
+
+
+def _validate_signals(g: nx.DiGraph, problems: list[str]) -> None:
+    """Signal keys must be unique (they index sensor_states) and alarm limits strictly increasing."""
+    owners: dict[str, list[str]] = {}
+    for n, d in g.nodes(data=True):
+        if d.get("node_type") not in _SIGNAL_TYPES:
+            continue
+        owners.setdefault(d.get("key"), []).append(n)
+        limits = [(f, d.get(f)) for f, _ in _LIMIT_FIELDS if d.get(f) is not None]
+        if any(limits[i][1] >= limits[i + 1][1] for i in range(len(limits) - 1)):
+            problems.append(f"signal {n}: alarm limits must increase lo_lo < lo < hi < hi_hi, got {dict(limits)}")
+    for key, tags in owners.items():
+        if len(tags) > 1:
+            problems.append(f"signal key {key!r} is used by more than one signal: {', '.join(sorted(tags))}")
+
+
+def _validate_weighted_edges(g: nx.DiGraph, problems: list[str]) -> None:
+    """Signature edges must carry a positive numeric weight and a boolean key-symptom flag."""
+    weighted = (Relation.MANIFESTS_AS.value, Relation.EVIDENCED_BY.value)
+    for u, v, d in g.edges(data=True):
+        if d.get("relation") not in weighted:
+            continue
+        w = d.get("weight")
+        if isinstance(w, bool) or not isinstance(w, (int, float)) or not w > 0:
+            problems.append(f"edge {u} -[{d['relation']}]-> {v}: weight {w!r} must be a positive number")
+        if not isinstance(d.get("key_symptom"), bool):
+            problems.append(f"edge {u} -[{d['relation']}]-> {v}: key_symptom must be true or false")
 
 
 # --------------------------------------------------------------------------- #
@@ -277,6 +339,9 @@ def _literal(value) -> str:
     if isinstance(value, int):
         return f'"{value}"^^xsd:integer'
     if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):  # xsd:double spells these NaN / INF / -INF
+            lexical = "NaN" if math.isnan(value) else ("INF" if value > 0 else "-INF")
+            return f'"{lexical}"^^xsd:double'
         return f'"{value!r}"^^xsd:double'
     if not isinstance(value, str):
         value = json.dumps(value)

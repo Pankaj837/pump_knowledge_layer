@@ -19,7 +19,7 @@ from diagnostic_engine import default_graph, diagnose_fault, format_report
 from graph_builder import draw_graph, export_json, export_turtle
 from llm_context import build_llm_context
 from reference_doc import write_reference
-from scenarios import SCENARIOS
+from scenarios import SCENARIOS, Scenario
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / "output"
@@ -48,6 +48,18 @@ def write_example_prompt(scenario: str = "cavitation_clogged_strainer") -> Path:
     return path
 
 
+def scenario_passes(s: Scenario, result: dict) -> bool:
+    """True if a diagnose_fault() result matches every expectation of the scenario (status, primary, root cause,
+    secondary failure modes)."""
+    primary = next((d for d in result["diagnoses"] if d["role"] == "PRIMARY"), None)
+    top_rc = primary["root_causes"][0]["id"] if primary and primary["root_causes"] else None
+    secondary = {d["id"] for d in result["diagnoses"] if d["role"] == "SECONDARY"}
+    return (result["status"] == s.expected_status
+            and (primary["id"] if primary else None) == s.expected_primary
+            and top_rc == s.expected_root_cause
+            and secondary == set(s.expected_secondary))
+
+
 def run_all_scenarios() -> bool:
     print(f"\n{'Scenario':<36} {'Status':<15} {'Primary failure mode':<25} {'Top root cause':<28} Check")
     print("-" * 113)
@@ -56,9 +68,7 @@ def run_all_scenarios() -> bool:
         result = diagnose_fault(s.sensor_states)
         primary = next((d for d in result["diagnoses"] if d["role"] == "PRIMARY"), None)
         top_rc = primary["root_causes"][0]["id"] if primary and primary["root_causes"] else None
-        ok = (result["status"] == s.expected_status
-              and (primary["id"] if primary else None) == s.expected_primary
-              and top_rc == s.expected_root_cause)
+        ok = scenario_passes(s, result)
         all_ok &= ok
         label = f"{primary['id']} ({primary['confidence']:.2f})" if primary else "-"
         print(f"{s.name:<36} {result['status']:<15} {label:<25} {top_rc or '-':<28} {'PASS' if ok else 'FAIL'}")
@@ -81,14 +91,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print the raw JSON result")
     parser.add_argument("--llm", action="store_true", help="print the grounded LLM prompt (Phase 4)")
     args = parser.parse_args(argv)
+    if (args.json or args.llm) and not (args.scenario or args.readings):
+        parser.error("--json and --llm need --scenario or --readings")
+    if args.json and args.llm:
+        parser.error("choose one of --json and --llm")
 
     if args.scenario or args.readings:
         if args.scenario:
             scenario = next(s for s in SCENARIOS if s.name == args.scenario)
-            print(f"Scenario: {scenario.name} - {scenario.description}\n")
+            if not (args.json or args.llm):  # keep --json / --llm output machine-readable
+                print(f"Scenario: {scenario.name} - {scenario.description}\n")
             readings = scenario.sensor_states
         else:
-            readings = json.loads(args.readings)
+            try:
+                readings = json.loads(args.readings)
+            except json.JSONDecodeError as exc:
+                parser.error(f"--readings is not valid JSON: {exc}")
+            if not isinstance(readings, dict):
+                parser.error('--readings must be a JSON object, e.g. \'{"flow": 50}\'')
         result = diagnose_fault(readings)
         print(json.dumps(result, indent=2) if args.json else build_llm_context(result) if args.llm
               else format_report(result))

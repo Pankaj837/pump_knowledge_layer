@@ -4,7 +4,7 @@ Test scenarios: realistic sensor snapshots for P-101 with the expected outcome.
 Pressures were derived from the pump curve H = 60 - 0.001 Q^2 (see physics.py),
 so that each snapshot is physically self-consistent, e.g. at shut-off
 (deadheading) discharge pressure = suction pressure + 60 m of head.
-Used by main.py (demo) and tests/test_diagnosis.py (regression tests).
+Used by main.py (demo) and tests/test_knowledge_layer.py (regression tests).
 """
 
 from __future__ import annotations

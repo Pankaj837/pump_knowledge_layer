@@ -6,6 +6,9 @@ Run from the project folder:   python -m pytest -q     (or)   python -m unittest
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
+import io
 import json
 import sys
 import tempfile
@@ -16,14 +19,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import networkx as nx  # noqa: E402
 
+import main as cli  # noqa: E402
 from diagnostic_engine import classify, compare_state, default_graph, diagnose_fault  # noqa: E402
-from graph_builder import (build_graph, export_json, export_turtle, load_json,  # noqa: E402
-                           nodes_of_type, validate_graph)
+from graph_builder import (_literal, build_graph, export_json, export_turtle, in_neighbors,  # noqa: E402
+                           load_json, nodes_of_type, out_neighbors, validate_graph)
+from knowledge_base import PUMP_KB  # noqa: E402
 from llm_context import build_llm_context, retrieve_subgraph  # noqa: E402
-from ontology import NodeType, Relation, State  # noqa: E402
-from physics import (compute_virtual_signals, pump_curve_head_m, runout_flow_m3h,  # noqa: E402
+from ontology import NodeType, Relation, State, symptom_id  # noqa: E402
+from physics import (G, compute_virtual_signals, pump_curve_head_m, runout_flow_m3h,  # noqa: E402
                      water_density, water_vapor_pressure_bar)
+from reference_doc import write_reference  # noqa: E402
 from scenarios import BASELINE, SCENARIOS  # noqa: E402
+
+
+def _scenario(name: str):
+    return next(s for s in SCENARIOS if s.name == name)
+
+
+def _pump_params() -> dict:
+    g = default_graph()
+    return g.nodes[g.graph["primary_equipment"]]["parameters"]
+
+
+def _bar_per_m(temp_c: float = 30.0) -> float:
+    return water_density(temp_c) * G / 1e5
 
 
 class TestPhysics(unittest.TestCase):
@@ -212,6 +231,200 @@ class TestRunout(unittest.TestCase):
                             "motor_current": 20})
         self.assertNotIn("head_ratio", r["derived_quantities"])
         self.assertTrue(any("run-out" in w for w in r["warnings"]))
+
+
+class TestEngineeringConsistency(unittest.TestCase):
+    """Second-pass engineering review of the knowledge base (each test guards a fixed error)."""
+
+    def _deadhead(self, p_s: float) -> dict:
+        p = _pump_params()
+        p_d = p_s + p["shutoff_head_m"] * _bar_per_m()  # shut-off: full shut-off head at ~zero flow
+        return diagnose_fault({**BASELINE, "suction_pressure": p_s, "discharge_pressure": p_d, "flow": 3.0,
+                               "motor_current": 18.0, "seal_chamber_temperature": 78.0})
+
+    def test_deadhead_found_at_low_but_normal_suction_pressure(self):
+        # At 1.0-1.2 bar(a) suction (inside the NORMAL band) shut-off discharge pressure stays below the 7.2 bar(a)
+        # HIGH limit. Deadheading used to need discharge pressure HIGH as a key symptom and was missed entirely.
+        for p_s in (1.0, 1.2, 1.6):
+            with self.subTest(p_s=p_s):
+                r = self._deadhead(p_s)
+                self.assertEqual(r["status"], "FAULT_DETECTED")
+                self.assertEqual(r["diagnoses"][0]["id"], "FM-DEADHEAD")
+
+    def test_failed_flow_transmitter_is_not_deadheading(self):
+        # Zero flow reading while the pump develops its normal duty head: head ratio < 1 rules deadheading out.
+        r = diagnose_fault({**BASELINE, "flow": 0.0})
+        self.assertIn("FM-DEADHEAD", {x["id"] for x in r["ruled_out"]})
+
+    def test_root_cause_evidence_never_contradicts_its_failure_modes(self):
+        # A root cause's own evidence must not oppose a symptom of a failure mode it causes, e.g. run-out
+        # (flow HIGH) causing cavitation must not be penalised by a cavitation "flow LOW" symptom.
+        g = default_graph()
+        for rc in nodes_of_type(g, NodeType.ROOT_CAUSE):
+            evidence = {g.nodes[s]["key"]: State(g.nodes[s]["state"]) for s in out_neighbors(g, rc, Relation.EVIDENCED_BY)}
+            for fm in out_neighbors(g, rc, Relation.CAUSES):
+                for sym in out_neighbors(g, fm, Relation.MANIFESTS_AS):
+                    key, state = g.nodes[sym]["key"], State(g.nodes[sym]["state"])
+                    if key in evidence:
+                        self.assertNotEqual(compare_state(state, evidence[key]), "CONTRADICTS", f"{rc} vs {fm} on {key}")
+
+    def test_runout_cavitation_traced_to_runout(self):
+        q, p_s = 150.0, 0.6
+        p = _pump_params()
+        p_d = p_s + pump_curve_head_m(q, p["shutoff_head_m"], p["rated_flow_m3h"], p["rated_head_m"]) * _bar_per_m()
+        r = diagnose_fault({**BASELINE, "suction_pressure": p_s, "discharge_pressure": p_d, "flow": q,
+                            "motor_current": 43.0, "radial_vibration": 6.0})
+        cav = next(d for d in r["diagnoses"] if d["id"] == "FM-CAVITATION")
+        self.assertEqual(cav["root_causes"][0]["id"], "RC-RUNOUT")
+        self.assertNotIn("CONTRADICTS", {e["outcome"] for e in cav["evidence"]})
+
+    def test_discharge_pressure_band_brackets_curve_over_por(self):
+        g, p = default_graph(), _pump_params()
+        pt = g.nodes["PT-102"]
+        p_s = g.nodes["PT-101"]["normal_value"]
+        for q in p["por_flow_m3h"]:
+            head = pump_curve_head_m(q, p["shutoff_head_m"], p["rated_flow_m3h"], p["rated_head_m"])
+            self.assertTrue(pt["lo"] <= p_s + head * _bar_per_m() <= pt["hi"], q)
+        self.assertGreater(p_s + p["shutoff_head_m"] * _bar_per_m(), pt["hi"])  # shut-off reads HIGH at design suction
+
+    def test_thrust_bearing_is_at_the_drive_end(self):
+        # Overhung end-suction pump: paired angular-contact (thrust) bearing at the coupling end, radial at the impeller.
+        g = default_graph()
+        self.assertEqual(g.nodes["P-101.BRG-DE"]["parameters"]["function"], "thrust")
+        self.assertIn("7310", g.nodes["P-101.BRG-DE"]["parameters"]["type"])
+        self.assertEqual(g.nodes["P-101.BRG-NDE"]["parameters"]["function"], "radial")
+
+
+class TestValidationGaps(unittest.TestCase):
+    def setUp(self):
+        self.g = build_graph()
+
+    def _problems(self, g) -> str:
+        return "\n".join(validate_graph(g))
+
+    def test_duplicate_signal_key(self):
+        self.g.nodes["VT-102"]["key"] = "radial_vibration"
+        self.assertIn("used by more than one signal", self._problems(self.g))
+
+    def test_alarm_limits_must_increase(self):
+        self.g.nodes["FT-101"]["lo"] = 130.0  # above hi = 120
+        self.assertIn("alarm limits must increase", self._problems(self.g))
+
+    def test_unreachable_symptom_state(self):
+        sid = symptom_id("npsh_margin", State.HIGH)  # NPSH-101 has no hi / hi_hi limit
+        self.g.add_node(sid, node_type=NodeType.SYMPTOM.value, key="npsh_margin", state="HIGH", name="x")
+        self.g.add_edge(sid, "NPSH-101", relation=Relation.OBSERVED_BY.value)
+        self.assertIn("can never be observed", self._problems(self.g))
+
+    def test_symptom_key_must_match_signal(self):
+        self.g.nodes[symptom_id("flow", State.LOW)]["key"] = "flow_typo"
+        self.assertIn("differs from its signal's key", self._problems(self.g))
+
+    def test_root_cause_without_failure_mode_and_bad_prior(self):
+        self.g.remove_edge("RC-DENSE-FLUID", "FM-OVERLOAD")
+        self.g.nodes["RC-SOFT-FOOT"]["prior"] = 1.5
+        problems = self._problems(self.g)
+        self.assertIn("RC-DENSE-FLUID causes no failure mode", problems)
+        self.assertIn("RC-SOFT-FOOT: prior", problems)
+
+    def test_signature_edge_attributes(self):
+        self.g.edges["FM-CAVITATION", symptom_id("npsh_margin", State.LOW)]["weight"] = 0
+        del self.g.edges["FM-SEAL-LEAK", symptom_id("seal_leak", State.HIGH)]["key_symptom"]
+        problems = self._problems(self.g)
+        self.assertIn("must be a positive number", problems)
+        self.assertIn("key_symptom must be true or false", problems)
+
+    def test_failure_mode_needs_one_location(self):
+        self.g.remove_edge("FM-SEAL-LEAK", "P-101.SEAL")
+        self.assertIn("FM-SEAL-LEAK must occur in exactly one", self._problems(self.g))
+
+    def test_dangling_reference_raises_value_error(self):
+        bad_sensor = dataclasses.replace(PUMP_KB.sensors[0], monitors="P-101.NOPE")
+        kb = dataclasses.replace(PUMP_KB, sensors=(bad_sensor,) + PUMP_KB.sensors[1:])
+        with self.assertRaisesRegex(ValueError, "unknown node 'P-101.NOPE'"):
+            build_graph(kb)
+
+    def test_turtle_literal_special_floats(self):
+        self.assertEqual(_literal(float("nan")), '"NaN"^^xsd:double')
+        self.assertEqual(_literal(float("inf")), '"INF"^^xsd:double')
+        self.assertEqual(_literal(float("-inf")), '"-INF"^^xsd:double')
+
+
+class TestLLMRetrieval(unittest.TestCase):
+    def setUp(self):
+        self.result = diagnose_fault(_scenario("cavitation_clogged_strainer").sensor_states)
+        self.sub = retrieve_subgraph(self.result)
+
+    def test_root_cause_evidence_is_linked_to_its_sensor(self):
+        # The strainer DP evidence used to be retrieved without the sensor that observes it.
+        self.assertEqual(out_neighbors(self.sub, symptom_id("strainer_dp", State.HIGH), Relation.OBSERVED_BY), ["PDT-100"])
+
+    def test_active_alarms_are_retrieved_with_their_signal(self):
+        for alarm in self.result["active_alarms"]:
+            self.assertIn(alarm["id"], self.sub)
+            self.assertEqual(len(in_neighbors(self.sub, alarm["id"], Relation.TRIGGERS)), 1)
+
+    def test_prompt_grounds_root_causes_and_lower_confidence_alternatives(self):
+        ctx = build_llm_context(self.result)
+        self.assertIn("Debris on the strainer adds suction-side pressure loss", ctx)
+        self.assertIn("evidence [PDT-100] strainer_dp: expected HIGH, observed HIGH -> MATCH", ctx)
+        discrete = build_llm_context(diagnose_fault(_scenario("discrete_states_input").sensor_states))
+        self.assertIn("## Hypotheses below the reporting threshold", discrete)
+        self.assertIn("[FM-IMBALANCE]", discrete)
+
+    def test_formulas_only_for_computed_virtual_sensors(self):
+        runout = 1.2 * runout_flow_m3h(60, 100, 50)
+        ctx = build_llm_context(diagnose_fault({"flow": runout, "suction_pressure": 1.5, "discharge_pressure": 2.0,
+                                                "motor_current": 20}))
+        self.assertIn("[NPSH-101] formula", ctx)
+        self.assertNotIn("[HEAD-101] formula", ctx)
+
+    def test_healthy_prompt_says_no_diagnosis(self):
+        ctx = build_llm_context(diagnose_fault(BASELINE))
+        self.assertIn("## Diagnoses (ranked)\n- none", ctx)
+
+
+class TestCLIAndDocs(unittest.TestCase):
+    def _exit_code(self, argv: list[str]) -> int:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            cli.main(argv)
+        return cm.exception.code
+
+    def test_bad_readings_are_usage_errors(self):
+        self.assertEqual(self._exit_code(["--readings", "{bad json"]), 2)
+        self.assertEqual(self._exit_code(["--readings", "[1, 2]"]), 2)
+
+    def test_output_flags_need_an_input(self):
+        self.assertEqual(self._exit_code(["--json"]), 2)
+        self.assertEqual(self._exit_code(["--scenario", "seal_leak", "--json", "--llm"]), 2)
+
+    def test_readings_flag_runs(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["--readings", '{"flow": 2, "discharge_pressure": 1.1, "motor_current": 13}']), 0)
+        self.assertIn("Dry running", out.getvalue())
+
+    def test_scenario_json_output_is_valid_json(self):
+        # The "Scenario: ..." header used to be printed before the JSON, so `--json` output could not be parsed.
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cli.main(["--scenario", "seal_leak", "--json"])
+        self.assertEqual(json.loads(out.getvalue())["status"], "FAULT_DETECTED")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cli.main(["--scenario", "seal_leak", "--llm"])
+        self.assertTrue(out.getvalue().startswith("# SYSTEM"))
+
+    def test_scenario_check_includes_secondary_failure_modes(self):
+        s = _scenario("misalignment_with_bearing_distress")
+        result = diagnose_fault(s.sensor_states)
+        self.assertTrue(cli.scenario_passes(s, result))
+        self.assertFalse(cli.scenario_passes(dataclasses.replace(s, expected_secondary=()), result))
+
+    def test_reference_doc_lists_actions_and_design_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            text = write_reference(default_graph(), Path(tmp) / "kb.md").read_text(encoding="utf-8")
+        row = next(line for line in text.splitlines() if line.startswith("| RC-STRAINER-CLOGGED "))
+        self.assertTrue(row.rstrip().endswith("| A-CLEAN-STRAINER |"))
+        self.assertIn("- **Immediate response:** A-LIMIT-FLOW, A-NPSH-CHECK", text)
+        self.assertIn("7310 BECBM pair", text)
 
 
 if __name__ == "__main__":

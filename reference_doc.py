@@ -20,7 +20,7 @@ def _signature(g: nx.DiGraph, owner: str, relation: Relation) -> str:
         e, s = g.edges[owner, sym], g.nodes[sym]
         parts.append(f"{'**' if e['key_symptom'] else ''}{s['key']} {s['state']}{'**' if e['key_symptom'] else ''}"
                      f" (w{e['weight']:g})")
-    return ", ".join(parts) or "- (no sensor evidence)"
+    return ", ".join(parts) or "(no sensor evidence)"
 
 
 def write_reference(g: nx.DiGraph, path: str | Path) -> Path:
@@ -40,11 +40,13 @@ def write_reference(g: nx.DiGraph, path: str | Path) -> Path:
     for rel, (dom, rng) in ONTOLOGY_SCHEMA.items():
         lines.append(f"| `{rel.value}` | {', '.join(sorted(t.value for t in dom))} | {', '.join(sorted(t.value for t in rng))} |")
 
-    lines += ["", "## Equipment and components", "", "| Id | Class | Asset path |", "|---|---|---|"]
+    lines += ["", "## Equipment and components", "", "| Id | Name | Class | Asset path | Design data |", "|---|---|---|---|---|"]
     for t in (NodeType.EQUIPMENT, NodeType.COMPONENT):
         for n in nodes_of_type(g, t):
             d = g.nodes[n]
-            lines.append(f"| {n} | {d.get('equipment_class') or d.get('component_class')} | `{d['asset_path']}` |")
+            design = "see nameplate below" if n == eq else ", ".join(f"{k}: {v}" for k, v in d["parameters"].items())
+            lines.append(f"| {n} | {d['name']} | {d.get('equipment_class') or d.get('component_class')} | "
+                         f"`{d['asset_path']}` | {design or '-'} |")
 
     lines += ["", "## Pump nameplate parameters", ""]
     lines += [f"- `{k}`: {v}" for k, v in g.nodes[eq]["parameters"].items()]
@@ -67,14 +69,17 @@ def write_reference(g: nx.DiGraph, path: str | Path) -> Path:
                   f"- **Root causes:** {', '.join(in_neighbors(g, fm, Relation.CAUSES))}"]
         if out_neighbors(g, fm, Relation.PROPAGATES_TO):
             lines.append(f"- **Propagates to:** {', '.join(out_neighbors(g, fm, Relation.PROPAGATES_TO))}")
+        lines.append(f"- **Immediate response:** {', '.join(out_neighbors(g, fm, Relation.MITIGATED_BY)) or '-'}")
         lines.append("")
 
-    lines += ["## Root causes", "", "| Id | Name | Causes | Evidence | Located in | Prior |", "|---|---|---|---|---|---|"]
+    lines += ["## Root causes", "", "| Id | Name | Causes | Evidence | Located in | Prior | Remedies |",
+              "|---|---|---|---|---|---|---|"]
     for rc in nodes_of_type(g, NodeType.ROOT_CAUSE):
         d = g.nodes[rc]
         lines.append(f"| {rc} | {d['name']} | {', '.join(out_neighbors(g, rc, Relation.CAUSES))} | "
                      f"{_signature(g, rc, Relation.EVIDENCED_BY)} | "
-                     f"{', '.join(out_neighbors(g, rc, Relation.LOCATED_IN)) or '-'} | {d['prior']} |")
+                     f"{', '.join(out_neighbors(g, rc, Relation.LOCATED_IN)) or '-'} | {d['prior']} | "
+                     f"{', '.join(out_neighbors(g, rc, Relation.REMEDIED_BY)) or '-'} |")
 
     lines += ["", "## Maintenance actions", "", "| Id | Type | Description |", "|---|---|---|"]
     for a in nodes_of_type(g, NodeType.ACTION):
