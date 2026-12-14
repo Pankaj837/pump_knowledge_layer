@@ -9,8 +9,13 @@ Everything the diagnostic engine knows comes from here (via the graph); the
 engine itself contains no pump-specific logic.
 
 Alarm limits are engineering values chosen to be consistent with the pump
-curve (see physics.py): e.g. the discharge-pressure NORMAL band 5.6-7.2 bar(a)
-corresponds to the API 610 Preferred Operating Region (70-120 % of rated flow).
+curve (see physics.py). Example: across the API 610 Preferred Operating Region
+(70-120 % of rated flow) the curve gives a discharge pressure of 6.05-6.98 bar(a)
+at the design suction pressure of 1.6 bar(a); the discharge-pressure NORMAL band
+5.6-7.2 bar(a) brackets that range with ~0.4 bar allowance for suction-pressure
+variation. Because an absolute discharge pressure also moves with suction
+pressure, signatures that must hold at any suction pressure (deadheading,
+impeller wear) use the physics-derived head ratio as their key symptom.
 Vibration limits follow ISO 10816-3, Group 2 machines (15-300 kW), flexible
 support: 4.5 mm/s = zone C (alert), 7.1 mm/s = zone D (danger).
 Root-cause `prior` values are engineering-judgement estimates that a real
@@ -78,8 +83,12 @@ COMPONENTS = (
     Component("P-101.IMPELLER", "Closed impeller", "Impeller", PUMP, {"vanes": 6}),
     Component("P-101.WEAR-RINGS", "Wear rings", "WearRing", PUMP, {"design_clearance_mm": 0.35}),
     Component("P-101.SHAFT", "Pump shaft", "Shaft", PUMP),
-    Component("P-101.BRG-DE", "Drive-end bearing", "RollingBearing", PUMP, {"type": "6310 C3"}),
-    Component("P-101.BRG-NDE", "Non-drive-end bearing", "RollingBearing", PUMP, {"type": "7310 BECBM pair"}),
+    # Overhung end-suction pump: the thrust bearing (paired angular-contact) sits at the coupling (drive) end,
+    # the radial bearing next to the impeller (non-drive end).
+    Component("P-101.BRG-DE", "Drive-end (thrust) bearing", "RollingBearing", PUMP,
+              {"type": "7310 BECBM pair", "function": "thrust"}),
+    Component("P-101.BRG-NDE", "Non-drive-end (radial) bearing", "RollingBearing", PUMP,
+              {"type": "6310 C3", "function": "radial"}),
     Component("P-101.SEAL", "Mechanical seal", "MechanicalSeal", PUMP, {"flush_plan": "API 682 Plan 11"}),
     Component("P-101.COUPLING", "Flexible coupling", "Coupling", PUMP),
     Component("P-101.MOTOR", "Induction motor", "ElectricMotor", PUMP,
@@ -95,7 +104,7 @@ SENSORS = (
            lo_lo=0.6, lo=0.9, hi=2.5, normal_value=1.6),
     Sensor("PT-102", "discharge_pressure", "Discharge pressure", "pressure", "bar(a)", "P-101.CASING",
            lo_lo=3.0, lo=5.6, hi=7.2, hi_hi=8.0, normal_value=6.5,
-           note="NORMAL band = pump curve over the Preferred Operating Region"),
+           note="NORMAL band brackets the curve pressure over the POR (6.05-6.98 bar(a) at 1.6 bar(a) suction)"),
     Sensor("FT-101", "flow", "Discharge flow", "volumetric flow", "m3/h", PUMP,
            lo_lo=10.0, lo=70.0, hi=120.0, hi_hi=135.0, normal_value=100.0,
            note="LOW/HIGH = outside API 610 Preferred Operating Region"),
@@ -176,14 +185,14 @@ FAILURE_MODES = (
         "When the absolute pressure at the impeller eye approaches the fluid's vapour pressure "
         "(NPSHa approaching NPSH3), vapour bubbles form and then collapse violently in higher-pressure "
         "regions. The implosions cause broadband vibration and noise, pit the vanes, and vapour blocking "
-        "the passages breaks down the developed head and flow.",
+        "the passages breaks down the developed head. Flow does not discriminate cavitation: it falls when "
+        "the cause is a suction restriction but is high when the cause is run-out (NPSH3 rises with flow).",
         symptoms=(
             S("npsh_margin", LOW, 3, key_symptom=True),
             S("suction_pressure", LOW, 2),
             S("radial_vibration", HIGH, 2),
             S("head_ratio", LOW, 1),
             S("discharge_pressure", LOW, 1),
-            S("flow", LOW, 1),
         ),
         propagates_to=("FM-IMPELLER-WEAR", "FM-SEAL-LEAK"),
         actions=("A-LIMIT-FLOW", "A-NPSH-CHECK"),
@@ -235,8 +244,9 @@ FAILURE_MODES = (
         "FM-SEAL-LEAK", "Mechanical seal leakage", "P-101.SEAL", Severity.HIGH,
         "Process fluid escaping across the mechanical seal faces.",
         "The seal relies on a thin fluid film between rotating and stationary faces. Face wear, thermal "
-        "distortion or heat-checking (e.g. after dry running) and elastomer degradation open the gap; "
-        "leakage trips the leak detector and frictional heat raises the seal-chamber temperature.",
+        "distortion or heat-checking (e.g. after dry running) and elastomer degradation open the gap and "
+        "leakage trips the leak detector. The same loss of a stable face film increases face friction, which "
+        "raises the seal-chamber temperature.",
         symptoms=(
             S("seal_leak", HIGH, 3, key_symptom=True),
             S("seal_chamber_temperature", HIGH, 1),
@@ -263,16 +273,18 @@ FAILURE_MODES = (
     FailureMode(
         "FM-DEADHEAD", "Deadheading (blocked discharge)", PUMP, Severity.CRITICAL,
         "The pump runs against a closed or blocked discharge.",
-        "The pump operates at shut-off: pressure rises to the shut-off head while flow is ~zero. For a "
-        "radial centrifugal pump absorbed power is minimum at shut-off, so motor current FALLS (it does not "
-        "rise). All absorbed power heats the trapped liquid, so seal-chamber temperature climbs and the "
-        "liquid can eventually flash to vapour.",
+        "The pump operates at shut-off: with flow ~zero it still develops its full shut-off head, so the "
+        "head ratio stays NORMAL (this separates it from dry running and from a failed flow transmitter). "
+        "Discharge pressure = suction pressure + shut-off head, so it reads HIGH unless suction pressure is "
+        "low. For a radial centrifugal pump absorbed power is minimum at shut-off, so motor current FALLS (it "
+        "does not rise). All absorbed power heats the trapped liquid, so seal-chamber temperature climbs and "
+        "the liquid can eventually flash to vapour.",
         symptoms=(
             S("flow", LOW_LOW, 3, key_symptom=True),
-            S("discharge_pressure", HIGH, 3, key_symptom=True),
+            S("head_ratio", NORMAL, 2, key_symptom=True),
+            S("discharge_pressure", HIGH, 3),
             S("motor_current", LOW, 2),
             S("seal_chamber_temperature", HIGH, 1),
-            S("head_ratio", NORMAL, 1),
         ),
         actions=("A-OPEN-DISCHARGE", "A-STOP-PUMP"),
     ),
