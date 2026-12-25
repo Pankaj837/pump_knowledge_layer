@@ -182,7 +182,12 @@ class TestDiagnosis(unittest.TestCase):
         self.assertNotIn("flow", r["observations"])
 
     def test_empty_input(self):
-        self.assertEqual(diagnose_fault({})["status"], "HEALTHY")
+        self.assertEqual(diagnose_fault({})["status"], "INSUFFICIENT_DATA")
+
+    def test_all_nan_input(self):
+        r = diagnose_fault({"flow": float("nan"), "suction_pressure": float("nan"), "motor_current": float("nan")})
+        self.assertEqual(r["status"], "INSUFFICIENT_DATA")
+        self.assertEqual(r["diagnoses"], [])
 
     def test_abnormal_but_unexplained(self):
         r = diagnose_fault({**BASELINE, "motor_winding_temperature": 150})  # hot winding, current normal

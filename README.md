@@ -155,7 +155,8 @@ from the graph, so a different asset only needs a new knowledge base.
 7. **Explain:** evidence table, causal chains with node ids, and ordered actions (IMMEDIATE → DIAGNOSTIC → CORRECTIVE).
 
 Output status: `FAULT_DETECTED`, `HEALTHY`, `ABNORMAL_UNEXPLAINED` (alarms present but no signature matches; the
-engine does not force a guess), or `NOT_RUNNING` (motor current below the running threshold).
+engine does not force a guess), `NOT_RUNNING` (motor current below the running threshold), or `INSUFFICIENT_DATA` (no
+usable readings at all, e.g. empty input or every value NaN).
 
 ### Sound physics reasoning encoded in the signatures
 
