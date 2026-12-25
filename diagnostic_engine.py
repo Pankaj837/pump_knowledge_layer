@@ -10,7 +10,8 @@ knowledge graph built in graph_builder.py.
 Inference pipeline
 ------------------
 1. Normalise inputs      - accept numeric readings or discrete states, by signal key or tag.
-2. Virtual sensors       - compute physics-derived signals (NPSH margin, head ratio).
+2. Virtual sensors       - compute physics-derived signals (NPSH margin, head ratio); none from an
+                           implausible flow reading (~zero flow with a loaded motor).
 3. Discretise            - map every value to LOW_LOW / LOW / NORMAL / HIGH / HIGH_HIGH.
 4. Alarms                - list the Alarm nodes triggered by abnormal states.
 5. Match signatures      - score every FailureMode against its Symptom signature.
@@ -121,6 +122,16 @@ def _normalise_inputs(g: nx.DiGraph, sensor_states: Mapping[str, Any], warnings:
     if unknown:
         warnings.append(f"Unknown signals ignored: {', '.join(map(str, unknown))}")
     return numeric, discrete, unknown
+
+
+def _input_state(g: nx.DiGraph, key: str, numeric: dict[str, float], discrete: dict[str, State]) -> State | None:
+    """Discrete state of one input signal (None if it is not in the knowledge graph or was not provided)."""
+    signals = signal_index(g)
+    if key in discrete:
+        return discrete[key]
+    if key in numeric and key in signals:
+        return classify(numeric[key], g.nodes[signals[key]])
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -262,8 +273,18 @@ def diagnose_fault(sensor_states: Mapping[str, Any], graph: nx.DiGraph | None = 
 
     numeric, discrete, unknown = _normalise_inputs(g, sensor_states, warnings)
 
+    # A radial pump absorbs its minimum power at shut-off, so ~zero flow with a loaded motor is physically
+    # inconsistent: the flow reading is suspect and the signals derived from it are not computed.
+    physics_inputs = numeric
+    flow_state, current_state = (_input_state(g, key, numeric, discrete) for key in ("flow", "motor_current"))
+    if flow_state == State.LOW_LOW and current_state is not None and _DIRECTION[current_state] >= 0:
+        physics_inputs = {k: v for k, v in numeric.items() if k != "flow"}
+        warnings.append(f"flow is {flow_state.value} but motor current is {current_state.value} (pump loaded): "
+                        f"flow reading implausible, flow-derived signals not computed; check the flow transmitter "
+                        f"{signals['flow']}")
+
     # Step 2: virtual sensors from first-principles physics
-    derived = compute_virtual_signals(numeric, params) if numeric else {}
+    derived = compute_virtual_signals(physics_inputs, params) if physics_inputs else {}
     if derived and "fluid_temperature" not in numeric:
         warnings.append(f"fluid_temperature not provided: design value {params['design_fluid_temp_c']} degC "
                         "assumed for NPSH / head calculations")

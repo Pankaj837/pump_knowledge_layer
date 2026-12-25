@@ -258,8 +258,21 @@ class TestEngineeringConsistency(unittest.TestCase):
 
     def test_failed_flow_transmitter_is_not_deadheading(self):
         # Zero flow reading while the pump develops its normal duty head: head ratio < 1 rules deadheading out.
-        r = diagnose_fault({**BASELINE, "flow": 0.0})
+        # Motor current is left out here; with a loaded motor the flow reading is rejected outright (next test).
+        readings = {k: v for k, v in BASELINE.items() if k != "motor_current"}
+        r = diagnose_fault({**readings, "flow": 0.0})
         self.assertIn("FM-DEADHEAD", {x["id"] for x in r["ruled_out"]})
+
+    def test_failed_flow_transmitter_is_not_impeller_wear(self):
+        # ~Zero flow with normal motor current contradicts the power-flow relation (power is minimum at shut-off).
+        # The head ratio against the 60 m shut-off head used to read LOW and give impeller wear at 0.90.
+        for readings in ({**BASELINE, "flow": 0.0}, {**BASELINE, "flow": 5.0}, {"FT-101": "LL", "IT-101": "NORMAL"}):
+            with self.subTest(readings=readings):
+                r = diagnose_fault(readings)
+                self.assertEqual(r["status"], "ABNORMAL_UNEXPLAINED")
+                self.assertEqual(r["diagnoses"], [])
+                self.assertNotIn("head_ratio", r["derived_quantities"])
+                self.assertTrue(any("check the flow transmitter FT-101" in w for w in r["warnings"]))
 
     def test_root_cause_evidence_never_contradicts_its_failure_modes(self):
         # A root cause's own evidence must not oppose a symptom of a failure mode it causes, e.g. run-out
