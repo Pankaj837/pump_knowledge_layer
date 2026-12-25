@@ -300,6 +300,12 @@ def diagnose_fault(sensor_states: Mapping[str, Any], graph: nx.DiGraph | None = 
         "unknown_inputs": unknown, "warnings": warnings,
     }
 
+    # Nothing usable to diagnose from (empty input, or every reading invalid)
+    if not observations:
+        result["status"] = "INSUFFICIENT_DATA"
+        warnings.append("No usable sensor readings; no diagnosis performed")
+        return result
+
     # Machine stopped: symptoms are meaningless
     current = numeric.get("motor_current")
     if current is not None and current < params.get("running_current_threshold_a", 0):
