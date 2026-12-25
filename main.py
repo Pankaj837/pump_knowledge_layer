@@ -61,8 +61,8 @@ def scenario_passes(s: Scenario, result: dict) -> bool:
 
 
 def run_all_scenarios() -> bool:
-    print(f"\n{'Scenario':<36} {'Status':<15} {'Primary failure mode':<25} {'Top root cause':<28} Check")
-    print("-" * 113)
+    print(f"\n{'Scenario':<36} {'Status':<21} {'Primary failure mode':<25} {'Top root cause':<28} Check")
+    print("-" * 119)
     all_ok = True
     for s in SCENARIOS:
         result = diagnose_fault(s.sensor_states)
@@ -71,7 +71,7 @@ def run_all_scenarios() -> bool:
         ok = scenario_passes(s, result)
         all_ok &= ok
         label = f"{primary['id']} ({primary['confidence']:.2f})" if primary else "-"
-        print(f"{s.name:<36} {result['status']:<15} {label:<25} {top_rc or '-':<28} {'PASS' if ok else 'FAIL'}")
+        print(f"{s.name:<36} {result['status']:<21} {label:<25} {top_rc or '-':<28} {'PASS' if ok else 'FAIL'}")
 
         for sub, text, ext in (("reports", format_report(result), "txt"),
                                ("diagnoses", json.dumps(result, indent=2), "json"),

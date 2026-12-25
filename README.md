@@ -29,12 +29,12 @@ produces grounded context for LLM-generated engineering reports.
 
 ```bash
 pip install -r requirements.txt                 # only networkx is mandatory
-python main.py                                  # build graph, export files, run all 13 scenarios
+python main.py                                  # build graph, export files, run all 14 scenarios
 python main.py --scenario cavitation_hot_fluid  # one scenario, human-readable report
 python main.py --scenario seal_leak --json      # raw JSON result
 python main.py --scenario impeller_wear --llm   # grounded LLM prompt (Phase 4)
 python main.py --readings "{\"flow\": 2, \"discharge_pressure\": 1.1, \"motor_current\": 13}"
-python -m pytest -q                             # 53 tests (or: python -m unittest discover -s tests)
+python -m pytest -q                             # 55 tests (or: python -m unittest discover -s tests)
 ```
 
 Use from Python:
@@ -60,10 +60,10 @@ print(format_report(result))          # result itself is a JSON-serialisable dic
 | `graph_builder.py` | 2 | Builds and validates the NetworkX graph; JSON / RDF-Turtle / PNG export; graph query helpers |
 | `diagnostic_engine.py` | 3 | `diagnose_fault(sensor_states)` and `format_report()` |
 | `llm_context.py` | 4 | GraphRAG: subgraph retrieval and grounded prompt builder |
-| `scenarios.py` | - | 13 physically consistent test snapshots with expected answers |
+| `scenarios.py` | - | 14 test snapshots with expected answers (13 physically consistent, plus a failed flow transmitter) |
 | `main.py` | - | CLI demo; regenerates exports, figures, docs and per-scenario results |
 | `reference_doc.py` | - | Generates `docs/KNOWLEDGE_BASE.md` from the graph |
-| `tests/` | - | 53 unit and regression tests, run by GitHub Actions with all 13 scenarios on every push |
+| `tests/` | - | 55 unit and regression tests, run by GitHub Actions with all 14 scenarios on every push |
 | `docs/LLM_Integration_Essay.md` | 4 | One-page essay: grounding LLMs with the causal graph |
 | `docs/KNOWLEDGE_BASE.md` | 1 | Auto-generated data dictionary (every sensor, limit, signature, cause) |
 | `docs/EXAMPLE_LLM_PROMPT.md` | 4 | A complete grounded LLM prompt for one scenario |
@@ -178,7 +178,7 @@ design suction pressure of 1.6 bar(a); the NORMAL band 5.6–7.2 bar(a) brackets
 suction-pressure variation. Because absolute discharge pressure moves with suction pressure, the deadheading and
 impeller-wear signatures rely on the physics-derived head ratio instead.
 
-### Results (all 13 scenarios pass)
+### Results (all 14 scenarios pass)
 
 | Scenario | Primary diagnosis | Top root cause |
 |---|---|---|
@@ -195,6 +195,7 @@ impeller-wear signatures rely on the physics-derived head ratio instead.
 | motor_overload_runout | Motor overload (1.00) | Runout operation (SUPPORTED) |
 | discrete_states_input | Cavitation (0.56), NPSH not measurable | Throttled suction valve (PARTIAL) |
 | pump_stopped | NOT_RUNNING | - |
+| failed_flow_transmitter | ABNORMAL_UNEXPLAINED, check FT-101 | - |
 
 Example report (`python main.py --scenario deadhead_closed_discharge`):
 
@@ -235,6 +236,10 @@ facts or actions and upgrading unverified causes. A complete example is in
 * The parabola reaches zero head at the run-out flow (245 m³/h for P-101). At or beyond 95 % of it the head ratio is not
   computed, since dividing by a near-zero or negative curve head would read as "low head"; the engine instead warns that
   the flow reading is implausible and should be checked.
+* A flow reading at LOW_LOW while motor current is NORMAL or higher is treated the same way: power is minimum at
+  shut-off, so a loaded motor at ~zero flow points to a failed flow transmitter. No flow-derived signal is computed
+  (against the 60 m shut-off head the head ratio would read LOW and look like impeller wear) and the engine warns to
+  check FT-101. Without a motor-current reading this check is not possible.
 * Vibration is overall RMS only. Spectral features (1×, 2×, bearing defect frequencies) would sharpen the separation
   between misalignment, imbalance and bearing faults; the engine recommends a spectrum as a diagnostic action.
 * Root-cause `prior` values and symptom weights are engineering judgement. In production they would be calibrated from

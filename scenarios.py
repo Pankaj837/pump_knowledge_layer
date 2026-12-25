@@ -114,4 +114,10 @@ SCENARIOS = (
         "Motor not running: diagnosis is suppressed.",
         {"motor_current": 0.4, "flow": 0.0, "discharge_pressure": 1.6},
         "NOT_RUNNING"),
+    Scenario(
+        "failed_flow_transmitter",
+        "Flow transmitter failed low: reads 0 while pressures and motor current stay at the duty point. A loaded "
+        "motor at ~zero flow is physically inconsistent, so the reading is flagged instead of diagnosed.",
+        {"flow": 0.0},
+        "ABNORMAL_UNEXPLAINED"),
 )
