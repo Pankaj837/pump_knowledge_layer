@@ -170,7 +170,7 @@ usable readings at all, e.g. empty input or every value NaN).
 | Imbalance | **radial vib HIGH**, **NPSH NORMAL**, axial NORMAL, bearing temp NORMAL, head ratio NORMAL | F = m·e·ω² at 1×; hydraulics unaffected |
 | Bearing degradation | **bearing temp HIGH**, radial vib HIGH | Friction and defect impacts |
 | Seal leakage | **leak detector ON**, seal temp HIGH | Face gap opens |
-| Motor overload | **current HIGH**, winding temp HIGH | Power rises with flow (runout), drag or voltage problems |
+| Motor overload | **current HIGH**, winding temp HIGH | Power rises with flow (run-out), drag or voltage problems |
 
 Limits follow recognised practice: ISO 10816-3 Group 2 (4.5 / 7.1 mm/s), API 610 Preferred Operating Region (70–120 % of
 BEP), and Class F insulation (155 °C). Across the POR the pump curve gives 6.05–6.98 bar(a) discharge pressure at the
