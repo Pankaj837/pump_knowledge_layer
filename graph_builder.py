@@ -118,7 +118,8 @@ def _add_alarms(g: nx.DiGraph, signal) -> None:
 def _add_sensors_and_alarms(g: nx.DiGraph, kb: KnowledgeBase) -> None:
     for s in kb.sensors:
         _add_node(g, s.tag, NodeType.SENSOR, key=s.key, name=s.name, measurand=s.measurand, unit=s.unit,
-                  lo_lo=s.lo_lo, lo=s.lo, hi=s.hi, hi_hi=s.hi_hi, normal_value=s.normal_value, note=s.note,
+                  lo_lo=s.lo_lo, lo=s.lo, hi=s.hi, hi_hi=s.hi_hi, normal_value=s.normal_value,
+                  valid_min=s.valid_min, valid_max=s.valid_max, note=s.note,
                   asset_path=f"{_asset_path(g, s.monitors, s.tag)}/{s.tag}")
         _add_edge(g, s.tag, s.monitors, Relation.MONITORS)
         _add_alarms(g, s)

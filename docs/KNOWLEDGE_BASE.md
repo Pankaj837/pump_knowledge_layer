@@ -169,7 +169,7 @@ Key symptoms (necessary conditions) are in **bold**; w = weight.
 | RC-STRAINER-CLOGGED | Clogged suction strainer | FM-CAVITATION, FM-DRY-RUN | **strainer_dp HIGH** (w3) | STR-100 | 0.7 | A-CLEAN-STRAINER |
 | RC-LOW-TANK-LEVEL | Low suction tank level | FM-CAVITATION | **suction_tank_level LOW** (w3) | TK-100 | 0.6 | A-RESTORE-LEVEL |
 | RC-HIGH-FLUID-TEMP | High fluid temperature | FM-CAVITATION | **fluid_temperature HIGH** (w3) | P-101 | 0.4 | A-COOL-FLUID |
-| RC-SUCTION-VALVE-THROTTLED | Partially closed suction valve | FM-CAVITATION | **suction_pressure LOW** (w2), strainer_dp NORMAL (w2), suction_tank_level NORMAL (w1), fluid_temperature NORMAL (w2) | HV-101 | 0.3 | A-OPEN-SUCTION-VALVE |
+| RC-SUCTION-VALVE-THROTTLED | Partially closed suction valve | FM-CAVITATION | **suction_pressure LOW** (w2), **strainer_dp NORMAL** (w2), suction_tank_level NORMAL (w1), fluid_temperature NORMAL (w2) | HV-101 | 0.3 | A-OPEN-SUCTION-VALVE |
 | RC-RUNOUT | Runout operation (low system resistance) | FM-CAVITATION, FM-OVERLOAD | **flow HIGH** (w3), discharge_pressure LOW (w1) | P-101 | 0.5 | A-REDUCE-FLOW |
 | RC-EMPTY-TANK | Empty suction tank | FM-DRY-RUN | **suction_tank_level LOW_LOW** (w3) | TK-100 | 0.6 | A-RESTORE-LEVEL, A-REPRIME |
 | RC-SUCTION-VALVE-CLOSED | Closed suction valve | FM-DRY-RUN | **suction_pressure LOW** (w2), suction_tank_level NORMAL (w2) | HV-101 | 0.4 | A-OPEN-SUCTION-VALVE |

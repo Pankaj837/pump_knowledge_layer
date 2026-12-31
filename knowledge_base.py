@@ -5,8 +5,9 @@ Asset: end-suction centrifugal pump in a cooling-water circuit.
     Duty point: 100 m3/h @ 50 m, 2950 rpm, 22 kW induction motor (400 V, FLA 40 A).
     Process flow:  TK-100 -> STR-100 -> HV-101 -> P-101 -> NRV-102 -> HV-102
 
-Everything the diagnostic engine knows comes from here (via the graph); the
-engine itself contains no pump-specific logic.
+Thresholds, signatures, causes and actions reach the diagnostic engine from here
+(via the graph). The virtual sensors and the plausibility checks on flow and
+current are centrifugal-pump code (physics.py, diagnostic_engine.py).
 
 Alarm limits are engineering values chosen to be consistent with the pump
 curve (see physics.py). Example: across the API 610 Preferred Operating Region
@@ -16,8 +17,9 @@ at the design suction pressure of 1.6 bar(a); the discharge-pressure NORMAL band
 variation. Because an absolute discharge pressure also moves with suction
 pressure, signatures that must hold at any suction pressure (deadheading,
 impeller wear) use the physics-derived head ratio as their key symptom.
-Vibration limits follow ISO 10816-3, Group 2 machines (15-300 kW), flexible
-support: 4.5 mm/s = zone C (alert), 7.1 mm/s = zone D (danger).
+Vibration limits (4.5 mm/s alert, 7.1 mm/s danger) are the general-machinery zone
+limits of the former ISO 10816-3, Group 2, flexible support. The standard for
+rotodynamic pumps is ISO 10816-7; a real deployment should use its limits.
 Root-cause `prior` values are engineering-judgement estimates that a real
 deployment would replace with CMMS failure statistics.
 """
@@ -101,33 +103,35 @@ COMPONENTS = (
 # --------------------------------------------------------------------------- #
 SENSORS = (
     Sensor("PT-101", "suction_pressure", "Suction pressure", "pressure", "bar(a)", "P-101.CASING",
-           lo_lo=0.6, lo=0.9, hi=2.5, normal_value=1.6),
+           lo_lo=0.6, lo=0.9, hi=2.5, normal_value=1.6, valid_min=0.0, valid_max=16.0),
     Sensor("PT-102", "discharge_pressure", "Discharge pressure", "pressure", "bar(a)", "P-101.CASING",
-           lo_lo=3.0, lo=5.6, hi=7.2, hi_hi=8.0, normal_value=6.5,
+           lo_lo=3.0, lo=5.6, hi=7.2, hi_hi=8.0, normal_value=6.5, valid_min=0.0, valid_max=25.0,
            note="NORMAL band brackets the curve pressure over the POR (6.05-6.98 bar(a) at 1.6 bar(a) suction)"),
     Sensor("FT-101", "flow", "Discharge flow", "volumetric flow", "m3/h", PUMP,
-           lo_lo=10.0, lo=70.0, hi=120.0, hi_hi=135.0, normal_value=100.0,
+           lo_lo=10.0, lo=70.0, hi=120.0, hi_hi=135.0, normal_value=100.0, valid_min=-5.0, valid_max=400.0,
            note="LOW/HIGH = outside API 610 Preferred Operating Region"),
     Sensor("VT-101", "radial_vibration", "DE bearing radial vibration", "vibration velocity (RMS)", "mm/s",
-           "P-101.BRG-DE", hi=4.5, hi_hi=7.1, normal_value=2.0, note="ISO 10816-3 Group 2, flexible"),
+           "P-101.BRG-DE", hi=4.5, hi_hi=7.1, normal_value=2.0, valid_min=0.0, valid_max=100.0,
+           note="general-machinery zones, see ISO 10816-7 for pumps"),
     Sensor("VT-102", "axial_vibration", "DE bearing axial vibration", "vibration velocity (RMS)", "mm/s",
-           "P-101.BRG-DE", hi=4.5, hi_hi=7.1, normal_value=1.5, note="ISO 10816-3 Group 2, flexible"),
+           "P-101.BRG-DE", hi=4.5, hi_hi=7.1, normal_value=1.5, valid_min=0.0, valid_max=100.0,
+           note="general-machinery zones, see ISO 10816-7 for pumps"),
     Sensor("TT-101", "bearing_temperature", "DE bearing temperature", "temperature", "degC", "P-101.BRG-DE",
-           hi=82.0, hi_hi=93.0, normal_value=60.0),
+           hi=82.0, hi_hi=93.0, normal_value=60.0, valid_min=-40.0, valid_max=250.0),
     Sensor("TT-102", "fluid_temperature", "Pumped fluid temperature", "temperature", "degC", PUMP,
-           hi=45.0, hi_hi=60.0, normal_value=30.0),
+           hi=45.0, hi_hi=60.0, normal_value=30.0, valid_min=0.0, valid_max=100.0),
     Sensor("TT-103", "motor_winding_temperature", "Motor winding temperature", "temperature", "degC",
-           "P-101.MOTOR", hi=140.0, hi_hi=155.0, normal_value=95.0, note="Class F insulation (155 degC)"),
+           "P-101.MOTOR", hi=140.0, hi_hi=155.0, normal_value=95.0, valid_min=-40.0, valid_max=300.0, note="Class F insulation (155 degC)"),
     Sensor("TT-104", "seal_chamber_temperature", "Seal chamber temperature", "temperature", "degC", "P-101.SEAL",
-           hi=70.0, hi_hi=90.0, normal_value=45.0),
+           hi=70.0, hi_hi=90.0, normal_value=45.0, valid_min=-40.0, valid_max=250.0),
     Sensor("IT-101", "motor_current", "Motor current", "electric current", "A", "P-101.MOTOR",
-           lo=22.0, hi=40.0, hi_hi=44.0, normal_value=33.0, note="hi = full-load current"),
+           lo=22.0, hi=40.0, hi_hi=44.0, normal_value=33.0, valid_min=0.0, valid_max=400.0, note="hi = full-load current"),
     Sensor("LS-101", "seal_leak", "Seal leak detector", "leak switch (0/1)", "-", "P-101.SEAL",
-           hi=0.5, normal_value=0.0),
+           hi=0.5, normal_value=0.0, valid_min=0.0, valid_max=1.0),
     Sensor("LT-100", "suction_tank_level", "Suction tank level", "level", "%", "TK-100",
-           lo_lo=10.0, lo=20.0, hi=95.0, normal_value=70.0),
+           lo_lo=10.0, lo=20.0, hi=95.0, normal_value=70.0, valid_min=-5.0, valid_max=105.0),
     Sensor("PDT-100", "strainer_dp", "Suction strainer differential pressure", "differential pressure", "bar",
-           "STR-100", hi=0.3, hi_hi=0.6, normal_value=0.05),
+           "STR-100", hi=0.3, hi_hi=0.6, normal_value=0.05, valid_min=-0.1, valid_max=10.0),
 )
 
 VIRTUAL_SENSORS = (
@@ -342,7 +346,7 @@ ROOT_CAUSES = (
               "A throttled suction valve adds pressure loss after the strainer. Confirmed by elimination: "
               "low suction pressure with normal strainer DP, tank level and fluid temperature.",
               causes=("FM-CAVITATION",),
-              evidence=(S("suction_pressure", LOW, 2, key_symptom=True), S("strainer_dp", NORMAL, 2),
+              evidence=(S("suction_pressure", LOW, 2, key_symptom=True), S("strainer_dp", NORMAL, 2, key_symptom=True),
                         S("suction_tank_level", NORMAL, 1), S("fluid_temperature", NORMAL, 2)),
               located_in="HV-101", prior=0.3, remedies=("A-OPEN-SUCTION-VALVE",)),
     RootCause("RC-RUNOUT", "Runout operation (low system resistance)",

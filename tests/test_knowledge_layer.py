@@ -161,7 +161,7 @@ class TestDiagnosis(unittest.TestCase):
         s = next(s for s in SCENARIOS if s.name == "cavitation_hot_fluid")
         r = diagnose_fault(s.sensor_states)
         self.assertEqual(r["observations"]["suction_pressure"]["state"], "NORMAL")
-        self.assertEqual(r["observations"]["npsh_margin"]["state"], "LOW")
+        self.assertEqual(r["observations"]["npsh_margin"]["state"], "LOW_LOW")
         self.assertEqual(r["observations"]["npsh_margin"]["source"], "derived")
 
     def test_secondary_failure_links_to_upstream(self):
@@ -443,6 +443,71 @@ class TestCLIAndDocs(unittest.TestCase):
         self.assertTrue(row.rstrip().endswith("| A-CLEAN-STRAINER |"))
         self.assertIn("- **Immediate response:** A-LIMIT-FLOW, A-NPSH-CHECK", text)
         self.assertIn("7310 BECBM pair", text)
+
+
+class TestIncompleteAndImpossibleReadings(unittest.TestCase):
+    """Cases in which the engine used to name a fault, or report HEALTHY, without enough evidence."""
+
+    def test_one_normal_reading_is_not_healthy(self):
+        r = diagnose_fault({"fluid_temperature": 30})
+        self.assertEqual(r["status"], "INSUFFICIENT_DATA")
+        self.assertTrue(any("could not be ruled out" in w for w in r["warnings"]))
+
+    def test_one_high_vibration_is_only_a_suspicion(self):
+        r = diagnose_fault({"radial_vibration": 6.0})
+        self.assertEqual(r["status"], "FAULT_SUSPECTED")
+        for d in r["diagnoses"]:
+            self.assertNotIn("CORRECTIVE", [a["type"] for a in d["recommended_actions"]])
+
+    def test_stopped_pump_without_current_reading(self):
+        stopped = {**BASELINE, "flow": 0, "discharge_pressure": 1.6}
+        without = {k: v for k, v in stopped.items() if k != "motor_current"}
+        r = diagnose_fault(without)
+        self.assertEqual((r["status"], r["diagnoses"]), ("INSUFFICIENT_DATA", []))
+        self.assertEqual(diagnose_fault({**stopped, "motor_current": "OFF"})["status"], "NOT_RUNNING")
+        self.assertNotIn("motor_current", diagnose_fault({**BASELINE, "motor_current": "ON"})["observations"])
+
+    def test_deadheading_found_when_current_is_just_normal(self):
+        readings = {**BASELINE, "flow": 0, "suction_pressure": 1.0, "discharge_pressure": 6.86,
+                    "seal_chamber_temperature": 60}
+        for amps in (21, 23):
+            r = diagnose_fault({**readings, "motor_current": amps})
+            self.assertEqual(r["diagnoses"][0]["id"], "FM-DEADHEAD", amps)
+
+    def test_impossible_readings_are_ignored_with_a_warning(self):
+        for key, value in (("suction_pressure", -0.4), ("suction_pressure", 160), ("discharge_pressure", 650),
+                           ("fluid_temperature", -233.426), ("fluid_temperature", -68.12963),
+                           ("fluid_temperature", 303), ("motor_current", -5)):
+            r = diagnose_fault({**BASELINE, key: value})
+            self.assertNotIn(key, r["observations"], (key, value))
+            self.assertTrue(any("outside the valid range" in w for w in r["warnings"]), (key, value))
+            self.assertEqual(r["diagnoses"], [], (key, value))
+
+    def test_normal_readings_alone_never_point_to_a_fault(self):
+        for missing in BASELINE:
+            r = diagnose_fault({k: v for k, v in BASELINE.items() if k != missing})
+            self.assertEqual(r["diagnoses"], [], missing)
+            self.assertIn(r["status"], ("HEALTHY", "INSUFFICIENT_DATA"), missing)
+
+    def test_key_and_tag_given_together(self):
+        r = diagnose_fault({**BASELINE, "FT-101": 2})
+        self.assertEqual(r["observations"]["flow"]["value"], 100.0)
+        self.assertTrue(any("more than once" in w for w in r["warnings"]))
+
+    def test_contradicted_suction_valve_gets_no_action(self):
+        r = diagnose_fault(next(s for s in SCENARIOS if s.name == "cavitation_clogged_strainer").sensor_states)
+        d = r["diagnoses"][0]
+        valve = next(c for c in d["root_causes"] if c["id"] == "RC-SUCTION-VALVE-THROTTLED")
+        self.assertEqual(valve["status"], "RULED_OUT")
+        self.assertNotIn("A-OPEN-SUCTION-VALVE", [a["id"] for a in d["recommended_actions"]])
+
+    def test_cavitation_head_loss_agrees_with_npsh3(self):
+        """NPSH3 is defined at 3 % head loss, so a larger loss needs NPSHa below NPSH3."""
+        for s in SCENARIOS:
+            q = diagnose_fault(s.sensor_states)["derived_quantities"]
+            if s.expected_primary == "FM-CAVITATION" and "head_ratio" in q:
+                self.assertLess(q["head_ratio"], 0.97)
+                self.assertLess(q["npsh_margin"], 1.0, s.name)
 
 
 if __name__ == "__main__":

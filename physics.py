@@ -18,6 +18,8 @@ G = 9.80665  # m/s^2
 BAR_TO_PA = 1.0e5
 MMHG_TO_PA = 133.322
 RUNOUT_MARGIN = 0.95  # head ratio is only computed below this fraction of the run-out flow
+SHUTOFF_HEAD_FRACTION = 0.95  # head above this fraction of the shut-off head: the pump really is at ~zero flow
+ZERO_HEAD_FRACTION = 0.05  # head below this fraction of the shut-off head: the pump makes no head
 
 
 def water_vapor_pressure_bar(temp_c: float) -> float:

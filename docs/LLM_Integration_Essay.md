@@ -21,30 +21,32 @@ GraphRAG).
 1. **Detect.** `diagnose_fault(sensor_states)` returns ranked failure modes, evidence, causal chains and actions.
 2. **Retrieve.** `retrieve_subgraph()` collects only the nodes relevant to this diagnosis: the failure modes, their
    symptoms and sensors, candidate root causes with their locations and the sensors behind their evidence, the actions
-   and the active alarms. For the clogged-strainer case that is about 65 triples out of 269. Irrelevant knowledge (for example motor overload) is left out, so the prompt stays
-   small and on-topic.
+   and the active alarms. For the clogged-strainer case that is about 65 triples out of 269. Triples about other failure modes are left out, so the prompt stays
+   small; the hypotheses that were ruled out are listed in one line each.
 3. **Serialise.** `build_llm_context()` renders the snapshot, physics-derived values with their formulas, alarms, the
-   mechanism text of each failure mode, and the retrieved triples. Every fact carries its node id.
+   mechanism text of each failure mode, and the retrieved triples. Sensors, alarms, failure modes, causes and actions carry
+   their node id; nameplate values, derived quantities and warnings do not.
 4. **Constrain.** The system prompt requires the model to use only the supplied facts, cite node ids for every claim, keep the
    engine's confidence values, never upgrade an UNVERIFIED cause, and name any missing measurement.
 5. **Generate and verify.** The LLM writes the report. Because every claim cites an id, a post-check can reject any sentence
-   whose id is not in the retrieved subgraph.
+   whose id does not appear in the prompt. This check is not implemented here.
 
 **Why the structure matters more than the model.**
 - *Factual grounding.* Values, limits and asset paths come from the graph, not from the model's memory.
 - *Physics, not correlation.* The graph contains causal mechanisms. A prompt that says the motor current is LOW *because*
   centrifugal-pump power is lowest at shut-off lets the model explain deadheading correctly. Left unguided, it would likely
   claim the opposite.
-- *Calibrated uncertainty.* Statuses such as UNVERIFIED, together with the list of unmeasured key symptoms, give the model the
+- *Explicit uncertainty.* The confidence is a rule-match score, not a calibrated probability. Statuses such as UNVERIFIED, together with the list of unmeasured key symptoms, give the model the
   words to express doubt honestly. An example: "lubrication failure is the most likely cause but cannot be confirmed without
   oil analysis."
 - *Negative knowledge.* Ruled-out hypotheses with reasons ("cavitation ruled out: NPSH margin NORMAL") stop the model from
   suggesting them again.
-- *Traceability and audit.* Each sentence maps to a graph path, so an engineer can verify the report in minutes. This
+- *Traceability and audit.* A cited sentence maps to a graph path, so an engineer can verify the report in minutes. This
   supports management-of-change and incident-review requirements.
 - *Model independence.* The prompt is plain text, so the same layer can feed any provider or an on-premise model.
 
-**Scaling.** The same ontology covers a fleet: new assets add instances, not code. Over time the graph can also index
+**Scaling.** The same ontology covers a fleet: another centrifugal pump adds instances, not code, and another asset type also needs
+its own physics module. Over time the graph can also index
 unstructured sources such as OEM manuals, past work orders and RCA reports, attached to the FailureMode or Component nodes
 they describe. Graph retrieval then brings in exactly the manual section or past incident linked to the diagnosed failure
 mode, and the root-cause `prior` values can be learned from CMMS history instead of engineering judgement.

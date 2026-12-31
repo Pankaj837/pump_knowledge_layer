@@ -34,7 +34,7 @@ python main.py --scenario cavitation_hot_fluid  # one scenario, human-readable r
 python main.py --scenario seal_leak --json      # raw JSON result
 python main.py --scenario impeller_wear --llm   # grounded LLM prompt (Phase 4)
 python main.py --readings "{\"flow\": 2, \"discharge_pressure\": 1.1, \"motor_current\": 13}"
-python -m pytest -q                             # 55 tests (or: python -m unittest discover -s tests)
+python -m pytest -q                             # 64 tests (or: python -m unittest discover -s tests)
 ```
 
 Use from Python:
@@ -42,7 +42,7 @@ Use from Python:
 ```python
 from diagnostic_engine import diagnose_fault, format_report
 
-result = diagnose_fault({"suction_pressure": 0.45, "discharge_pressure": 4.92, "flow": 78,
+result = diagnose_fault({"suction_pressure": 0.36, "discharge_pressure": 4.83, "flow": 78,
                          "radial_vibration": 6.2, "strainer_dp": 0.55, "fluid_temperature": 30})
 print(format_report(result))          # result itself is a JSON-serialisable dict
 ```
@@ -63,7 +63,7 @@ print(format_report(result))          # result itself is a JSON-serialisable dic
 | `scenarios.py` | - | 14 test snapshots with expected answers (13 physically consistent, plus a failed flow transmitter) |
 | `main.py` | - | CLI demo; regenerates exports, figures, docs and per-scenario results |
 | `reference_doc.py` | - | Generates `docs/KNOWLEDGE_BASE.md` from the graph |
-| `tests/` | - | 55 unit and regression tests, run by GitHub Actions with all 14 scenarios on every push |
+| `tests/` | - | 64 unit and regression tests, run by GitHub Actions with all 14 scenarios on every push |
 | `docs/LLM_Integration_Essay.md` | 4 | One-page essay: grounding LLMs with the causal graph |
 | `docs/KNOWLEDGE_BASE.md` | 1 | Auto-generated data dictionary (every sensor, limit, signature, cause) |
 | `docs/EXAMPLE_LLM_PROMPT.md` | 4 | A complete grounded LLM prompt for one scenario |
@@ -137,26 +137,36 @@ tests), and PNG figures drawn with barycentric crossing reduction.
 
 ## Phase 3: Diagnostic engine
 
-`diagnose_fault(sensor_states)` contains **no pump-specific code**. It reads thresholds, signatures, causes and actions
-from the graph, so a different asset only needs a new knowledge base.
+`diagnose_fault(sensor_states)` reads thresholds, signatures, causes and actions from the graph. The virtual sensors and
+the plausibility checks on flow and motor current are centrifugal-pump code. So another centrifugal pump needs only a new
+knowledge base; another type of asset also needs its own physics module.
 
-1. **Normalise** inputs (key or tag, numeric or state). Unknown or unreadable inputs produce warnings, not crashes.
+1. **Normalise** inputs (key or tag, numeric or state). Unknown, unreadable or physically impossible inputs
+   (for example a pressure sent in kPa) are ignored with a warning.
 2. **Physics** virtual sensors:
    * `NPSH margin = NPSHa / NPSH3`, where `NPSHa = (p_s − p_v(T)) / ρg + v²/2g`. Vapour pressure comes from the Antoine
      equation (verified against steam tables in the tests).
    * `head ratio = H_measured / H_curve(Q)`, where `H_curve = H0 − kQ²` passes through shut-off and the duty point.
 3. **Discretise** to LOW_LOW / LOW / NORMAL / HIGH / HIGH_HIGH and raise the matching **Alarm** nodes.
 4. **Score each failure mode** against its symptom signature: MATCH `+w`, CONTRADICTS `−w`, ABSENT or UNKNOWN `0`;
-   `confidence = clamp(Σ / Σw, 0, 1)`. If a **key symptom** is measured but absent, the hypothesis is **ruled out**.
+   `confidence = clamp(Σ / Σw, 0, 1)`. This is a rule-match score, not a probability.
+   At least one abnormal symptom must match: normal readings alone never point to a fault. If a **key symptom** is measured but absent, the hypothesis is **ruled out**.
 5. **Propagation:** a failure mode is SECONDARY if an active upstream failure mode (`propagates_to`) is at least as
    certain. For example, bearing distress is explained by misalignment.
 6. **Root-cause isolation:** the engine walks `causes` edges backwards and checks each cause's own evidence, which gives
    SUPPORTED / PARTIAL / UNVERIFIED / NOT_SUPPORTED / RULED_OUT.
 7. **Explain:** evidence table, causal chains with node ids, and ordered actions (IMMEDIATE → DIAGNOSTIC → CORRECTIVE).
 
-Output status: `FAULT_DETECTED`, `HEALTHY`, `ABNORMAL_UNEXPLAINED` (alarms present but no signature matches; the
-engine does not force a guess), `NOT_RUNNING` (motor current below the running threshold), or `INSUFFICIENT_DATA` (no
-usable readings at all, e.g. empty input or every value NaN).
+Output status:
+
+| Status | Meaning |
+|---|---|
+| `FAULT_DETECTED` | A signature matches and its key symptoms are measured |
+| `FAULT_SUSPECTED` | A signature matches, but a key symptom is not measured; no corrective action is recommended |
+| `HEALTHY` | Every failure mode is ruled out by a measured key symptom |
+| `INSUFFICIENT_DATA` | No usable readings, or not enough of them to rule every failure mode out, or no flow, no head and no motor-current reading |
+| `ABNORMAL_UNEXPLAINED` | Alarms are present but no signature matches; the engine does not force a guess |
+| `NOT_RUNNING` | Motor current is below the running threshold |
 
 ### Sound physics reasoning encoded in the signatures
 
@@ -172,13 +182,17 @@ usable readings at all, e.g. empty input or every value NaN).
 | Seal leakage | **leak detector ON**, seal temp HIGH | Face gap opens |
 | Motor overload | **current HIGH**, winding temp HIGH | Power rises with flow (run-out), drag or voltage problems |
 
-Limits follow recognised practice: ISO 10816-3 Group 2 (4.5 / 7.1 mm/s), API 610 Preferred Operating Region (70–120 % of
+The vibration limits (4.5 / 7.1 mm/s) are the general-machinery zones of the former ISO 10816-3, Group 2; the standard for
+rotodynamic pumps is ISO 10816-7, and a real deployment should use its limits. The other limits follow API 610 Preferred Operating Region (70–120 % of
 BEP), and Class F insulation (155 °C). Across the POR the pump curve gives 6.05–6.98 bar(a) discharge pressure at the
 design suction pressure of 1.6 bar(a); the NORMAL band 5.6–7.2 bar(a) brackets it with about 0.4 bar allowance for
 suction-pressure variation. Because absolute discharge pressure moves with suction pressure, the deadheading and
 impeller-wear signatures rely on the physics-derived head ratio instead.
 
 ### Results (all 14 scenarios pass)
+
+The same author wrote the rules and the scenarios, so this shows that the rules work as designed. It is not a measure of
+accuracy on real pumps.
 
 | Scenario | Primary diagnosis | Top root cause |
 |---|---|---|
@@ -224,7 +238,7 @@ See **[docs/LLM_Integration_Essay.md](docs/LLM_Integration_Essay.md)**. `llm_con
 `retrieve_subgraph()` selects only the diagnosis-relevant triples (for example 65 of 269 for the strainer case: the
 failure modes, their symptoms and sensors, the candidate root causes with the sensors behind their evidence, locations,
 actions and the active alarms), and `build_llm_context()` produces a provider-independent prompt. In that prompt every
-fact cites a node id, each root cause carries its description and per-sensor evidence, and the rules forbid inventing
+sensor, alarm, failure mode, cause and action carries its node id, each root cause carries its description and per-sensor evidence, and the rules forbid inventing
 facts or actions and upgrading unverified causes. A complete example is in
 [docs/EXAMPLE_LLM_PROMPT.md](docs/EXAMPLE_LLM_PROMPT.md); `python main.py` writes one for every scenario to `output/llm_context/`.
 
@@ -239,7 +253,11 @@ facts or actions and upgrading unverified causes. A complete example is in
 * A flow reading at LOW_LOW while motor current is NORMAL or higher is treated the same way: power is minimum at
   shut-off, so a loaded motor at ~zero flow points to a failed flow transmitter. No flow-derived signal is computed
   (against the 60 m shut-off head the head ratio would read LOW and look like impeller wear) and the engine warns to
-  check FT-101. Without a motor-current reading this check is not possible.
+  check FT-101. The flow reading is kept if the measured head is at least 95 % of the shut-off head, because the pressures
+  then confirm it. A worn pump that is deadheaded with a loaded motor is therefore still reported as unexplained.
+* The discharge-pressure band is fixed, so a healthy pump on its curve can alarm at some combinations of suction pressure
+  and flow. It is then reported as `ABNORMAL_UNEXPLAINED`, not as a named fault.
+* An impeller out of balance on an overhung pump like this one can also vibrate axially and then looks like misalignment.
 * Vibration is overall RMS only. Spectral features (1×, 2×, bearing defect frequencies) would sharpen the separation
   between misalignment, imbalance and bearing faults; the engine recommends a spectrum as a diagnostic action.
 * Root-cause `prior` values and symptom weights are engineering judgement. In production they would be calibrated from
