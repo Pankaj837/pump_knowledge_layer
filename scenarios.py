@@ -3,7 +3,10 @@ Test scenarios: realistic sensor snapshots for P-101 with the expected outcome.
 
 Pressures were derived from the pump curve H = 60 - 0.001 Q^2 (see physics.py),
 so that each snapshot is physically self-consistent, e.g. at shut-off
-(deadheading) discharge pressure = suction pressure + 60 m of head.
+(deadheading) discharge pressure = suction pressure + 60 m of head, and a head
+loss above 3 % from cavitation comes with NPSHa below NPSH3 (its definition).
+The rules and these cases have the same author: they are regression tests, not
+a measure of accuracy on real pumps.
 Used by main.py (demo) and tests/test_knowledge_layer.py (regression tests).
 """
 
@@ -51,15 +54,15 @@ SCENARIOS = (
     Scenario(
         "cavitation_clogged_strainer",
         "Strainer fouled: suction pressure collapses, head breaks down (~15 %), broadband vibration.",
-        {"suction_pressure": 0.45, "discharge_pressure": 4.92, "flow": 78.0, "radial_vibration": 6.2,
+        {"suction_pressure": 0.36, "discharge_pressure": 4.83, "flow": 78.0, "radial_vibration": 6.2,
          "strainer_dp": 0.55, "motor_current": 28.0},
         "FAULT_DETECTED", "FM-CAVITATION", "RC-STRAINER-CLOGGED"),
     Scenario(
         "cavitation_hot_fluid",
         "Upstream cooler lost: 85 degC water. Suction pressure still looks NORMAL, but vapour pressure "
         "(0.58 bar) consumes the NPSH margin - only the physics-derived signal reveals cavitation.",
-        {"fluid_temperature": 85.0, "suction_pressure": 1.0, "discharge_pressure": 5.26, "flow": 95.0,
-         "radial_vibration": 5.5},
+        {"fluid_temperature": 85.0, "suction_pressure": 0.92, "discharge_pressure": 5.18, "flow": 95.0,
+         "radial_vibration": 5.5, "seal_chamber_temperature": 86.0},
         "FAULT_DETECTED", "FM-CAVITATION", "RC-HIGH-FLUID-TEMP"),
     Scenario(
         "dry_running_empty_tank",
@@ -108,7 +111,7 @@ SCENARIOS = (
         "discrete_states_input",
         "Only discrete alarm states are available (no numeric values, so no physics-derived signals).",
         {"PT-101": "LOW", "VT-101": "HIGH", "PT-102": "LOW", "FT-101": "LOW"},
-        "FAULT_DETECTED", "FM-CAVITATION", "RC-SUCTION-VALVE-THROTTLED", use_baseline=False),
+        "FAULT_SUSPECTED", "FM-CAVITATION", "RC-SUCTION-VALVE-THROTTLED", use_baseline=False),
     Scenario(
         "pump_stopped",
         "Motor not running: diagnosis is suppressed.",

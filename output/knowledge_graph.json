@@ -197,6 +197,8 @@
       "hi": 2.5,
       "hi_hi": null,
       "normal_value": 1.6,
+      "valid_min": 0.0,
+      "valid_max": 16.0,
       "note": "",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/CASING/PT-101"
     },
@@ -239,6 +241,8 @@
       "hi": 7.2,
       "hi_hi": 8.0,
       "normal_value": 6.5,
+      "valid_min": 0.0,
+      "valid_max": 25.0,
       "note": "NORMAL band brackets the curve pressure over the POR (6.05-6.98 bar(a) at 1.6 bar(a) suction)",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/CASING/PT-102"
     },
@@ -290,6 +294,8 @@
       "hi": 120.0,
       "hi_hi": 135.0,
       "normal_value": 100.0,
+      "valid_min": -5.0,
+      "valid_max": 400.0,
       "note": "LOW/HIGH = outside API 610 Preferred Operating Region",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/FT-101"
     },
@@ -341,7 +347,9 @@
       "hi": 4.5,
       "hi_hi": 7.1,
       "normal_value": 2.0,
-      "note": "ISO 10816-3 Group 2, flexible",
+      "valid_min": 0.0,
+      "valid_max": 100.0,
+      "note": "general-machinery zones, see ISO 10816-7 for pumps",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/BRG-DE/VT-101"
     },
     {
@@ -374,7 +382,9 @@
       "hi": 4.5,
       "hi_hi": 7.1,
       "normal_value": 1.5,
-      "note": "ISO 10816-3 Group 2, flexible",
+      "valid_min": 0.0,
+      "valid_max": 100.0,
+      "note": "general-machinery zones, see ISO 10816-7 for pumps",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/BRG-DE/VT-102"
     },
     {
@@ -407,6 +417,8 @@
       "hi": 82.0,
       "hi_hi": 93.0,
       "normal_value": 60.0,
+      "valid_min": -40.0,
+      "valid_max": 250.0,
       "note": "",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/BRG-DE/TT-101"
     },
@@ -440,6 +452,8 @@
       "hi": 45.0,
       "hi_hi": 60.0,
       "normal_value": 30.0,
+      "valid_min": 0.0,
+      "valid_max": 100.0,
       "note": "",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/TT-102"
     },
@@ -473,6 +487,8 @@
       "hi": 140.0,
       "hi_hi": 155.0,
       "normal_value": 95.0,
+      "valid_min": -40.0,
+      "valid_max": 300.0,
       "note": "Class F insulation (155 degC)",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/MOTOR/TT-103"
     },
@@ -506,6 +522,8 @@
       "hi": 70.0,
       "hi_hi": 90.0,
       "normal_value": 45.0,
+      "valid_min": -40.0,
+      "valid_max": 250.0,
       "note": "",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/SEAL/TT-104"
     },
@@ -539,6 +557,8 @@
       "hi": 40.0,
       "hi_hi": 44.0,
       "normal_value": 33.0,
+      "valid_min": 0.0,
+      "valid_max": 400.0,
       "note": "hi = full-load current",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/MOTOR/IT-101"
     },
@@ -581,6 +601,8 @@
       "hi": 0.5,
       "hi_hi": null,
       "normal_value": 0.0,
+      "valid_min": 0.0,
+      "valid_max": 1.0,
       "note": "",
       "asset_path": "Plant1/Utilities/CoolingWater/P-101/SEAL/LS-101"
     },
@@ -605,6 +627,8 @@
       "hi": 95.0,
       "hi_hi": null,
       "normal_value": 70.0,
+      "valid_min": -5.0,
+      "valid_max": 105.0,
       "note": "",
       "asset_path": "Plant1/Utilities/CoolingWater/TK-100/LT-100"
     },
@@ -647,6 +671,8 @@
       "hi": 0.3,
       "hi_hi": 0.6,
       "normal_value": 0.05,
+      "valid_min": -0.1,
+      "valid_max": 10.0,
       "note": "",
       "asset_path": "Plant1/Utilities/CoolingWater/STR-100/PDT-100"
     },
@@ -2351,7 +2377,7 @@
       "target": "SYM:strainer_dp:NORMAL",
       "relation": "evidenced_by",
       "weight": 2,
-      "key_symptom": false
+      "key_symptom": true
     },
     {
       "source": "RC-SUCTION-VALVE-THROTTLED",

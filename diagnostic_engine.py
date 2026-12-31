@@ -3,13 +3,16 @@ Phase 3 - Rule-based diagnostic engine.
 
     diagnose_fault(sensor_states) -> dict
 
-The engine is generic: it contains no pump-specific rules.  Everything it
-knows (thresholds, symptom signatures, causal links, actions) is read from the
-knowledge graph built in graph_builder.py.
+Thresholds, symptom signatures, causal links and actions are read from the
+knowledge graph built in graph_builder.py.  The virtual sensors and the
+plausibility checks on flow and motor current are centrifugal-pump code: another
+centrifugal pump needs only a new knowledge base, another asset type also needs
+its own physics.
 
 Inference pipeline
 ------------------
-1. Normalise inputs      - accept numeric readings or discrete states, by signal key or tag.
+1. Normalise inputs      - accept numeric readings or discrete states, by signal key or tag; ignore
+                           readings outside the instrument's valid range.
 2. Virtual sensors       - compute physics-derived signals (NPSH margin, head ratio); none from an
                            implausible flow reading (~zero flow with a loaded motor).
 3. Discretise            - map every value to LOW_LOW / LOW / NORMAL / HIGH / HIGH_HIGH.
@@ -29,6 +32,7 @@ For each expected symptom with weight w:
     UNKNOWN      signal not available                                  0
 confidence = clamp( sum / total_weight , 0, 1 )
 A *key symptom* that is known but not MATCHed rules the hypothesis out.
+Confidence is a rule-match score, not a probability.
 """
 
 from __future__ import annotations
@@ -42,10 +46,18 @@ import networkx as nx
 
 from graph_builder import build_graph, in_neighbors, nodes_of_type, out_neighbors, signal_index
 from ontology import ActionType, NodeType, Relation, Severity, State, alarm_id
-from physics import RUNOUT_MARGIN, compute_virtual_signals, runout_flow_m3h
+from physics import (
+    RUNOUT_MARGIN,
+    SHUTOFF_HEAD_FRACTION,
+    ZERO_HEAD_FRACTION,
+    compute_virtual_signals,
+    developed_head_m,
+    runout_flow_m3h,
+)
 
 DEFAULT_MIN_CONFIDENCE = 0.35
 SUPPORTED_THRESHOLD = 0.6
+_MOTOR_OFF = {"OFF", "FALSE", "STOPPED"}
 
 _STATE_ALIASES = {
     "LL": State.LOW_LOW, "LOW_LOW": State.LOW_LOW, "LOWLOW": State.LOW_LOW, "VERY_LOW": State.LOW_LOW,
@@ -112,7 +124,23 @@ def _normalise_inputs(g: nx.DiGraph, sensor_states: Mapping[str, Any], warnings:
         if key is None:
             unknown.append(name)
             continue
+        if key in numeric or key in discrete:
+            warnings.append(f"{key} was given more than once (key and tag {signals[key]}): "
+                            f"only the first value is used, {raw!r} ignored")
+            continue
         value = _parse_value(raw)
+        if key == "motor_current" and isinstance(raw, str):
+            word = raw.strip().upper()
+            if word in _MOTOR_OFF:
+                value = 0.0  # a motor that is off draws no current; it is not a NORMAL running current
+            elif word in ("ON", "TRUE", "ACTIVE"):
+                value = None  # says that the motor runs, not how much it is loaded
+        if isinstance(value, float):
+            lo, hi = (g.nodes[signals[key]].get(f) for f in ("valid_min", "valid_max"))
+            if (lo is not None and value < lo) or (hi is not None and value > hi):
+                warnings.append(f"Ignored {key} = {value:g}: outside the valid range {lo:g} to {hi:g} "
+                                f"{g.nodes[signals[key]]['unit']}; check the unit and the sensor {signals[key]}")
+                continue
         if value is None:
             warnings.append(f"Ignored unreadable value for '{name}': {raw!r}")
         elif isinstance(value, State):
@@ -132,6 +160,15 @@ def _input_state(g: nx.DiGraph, key: str, numeric: dict[str, float], discrete: d
     if key in numeric and key in signals:
         return classify(numeric[key], g.nodes[signals[key]])
     return None
+
+
+def _head_fraction(numeric: dict[str, float], params: dict) -> float | None:
+    """Developed head as a fraction of the shut-off head (None if a pressure is missing)."""
+    p_s, p_d = numeric.get("suction_pressure"), numeric.get("discharge_pressure")
+    if p_s is None or p_d is None:
+        return None
+    temp = numeric.get("fluid_temperature", params["design_fluid_temp_c"])
+    return developed_head_m(p_s, p_d, temp) / params["shutoff_head_m"]
 
 
 # --------------------------------------------------------------------------- #
@@ -274,10 +311,14 @@ def diagnose_fault(sensor_states: Mapping[str, Any], graph: nx.DiGraph | None = 
     numeric, discrete, unknown = _normalise_inputs(g, sensor_states, warnings)
 
     # A radial pump absorbs its minimum power at shut-off, so ~zero flow with a loaded motor is physically
-    # inconsistent: the flow reading is suspect and the signals derived from it are not computed.
+    # inconsistent: the flow reading is suspect and the signals derived from it are not computed. If the measured
+    # head is the full shut-off head, the pressures confirm the flow reading and it is kept.
     physics_inputs = numeric
+    head_fraction = _head_fraction(numeric, params)
+    at_shutoff = head_fraction is not None and head_fraction >= SHUTOFF_HEAD_FRACTION
     flow_state, current_state = (_input_state(g, key, numeric, discrete) for key in ("flow", "motor_current"))
-    if flow_state == State.LOW_LOW and current_state is not None and _DIRECTION[current_state] >= 0:
+    if flow_state == State.LOW_LOW and current_state is not None and _DIRECTION[current_state] >= 0 \
+            and not at_shutoff:
         physics_inputs = {k: v for k, v in numeric.items() if k != "flow"}
         warnings.append(f"flow is {flow_state.value} but motor current is {current_state.value} (pump loaded): "
                         f"flow reading implausible, flow-derived signals not computed; check the flow transmitter "
@@ -334,6 +375,14 @@ def diagnose_fault(sensor_states: Mapping[str, Any], graph: nx.DiGraph | None = 
         warnings.append("Motor current indicates the pump is stopped; no diagnosis performed")
         return result
 
+    # Without a current reading, no flow and no head can also mean that the pump is simply switched off
+    if (current_state is None and flow_state == State.LOW_LOW and head_fraction is not None
+            and abs(head_fraction) < ZERO_HEAD_FRACTION):
+        result["status"] = "INSUFFICIENT_DATA"
+        warnings.append("No flow and no head, and motor current is not available: the pump may be stopped or "
+                        f"running dry; measure {signals['motor_current']}")
+        return result
+
     # Step 4: alarms
     for key, state in states.items():
         aid = alarm_id(signals[key], state) if state != State.NORMAL else None
@@ -348,6 +397,8 @@ def diagnose_fault(sensor_states: Mapping[str, Any], graph: nx.DiGraph | None = 
     evaluations: dict[str, Evaluation] = {}
     for fm in nodes_of_type(g, NodeType.FAILURE_MODE):
         ev = _evaluate(g, fm, Relation.MANIFESTS_AS, states, observations)
+        if not any(e["outcome"] == "MATCH" and e["expected"] != State.NORMAL.value for e in ev.evidence):
+            ev.score = 0.0  # normal readings alone never point to a fault
         if ev.ruled_out_by:
             result["ruled_out"].append({"id": fm, "name": g.nodes[fm]["name"], "reason": ev.ruled_out_by})
         elif ev.score < min_confidence:
@@ -365,13 +416,15 @@ def diagnose_fault(sensor_states: Mapping[str, Any], graph: nx.DiGraph | None = 
         actions = [_action(g, a) for a in out_neighbors(g, fm, Relation.MITIGATED_BY)]
         for rc in plausible:
             actions += [a for a in rc["remedies"] if a not in actions]
+        unconfirmed = [e["name"] for e in ev.evidence if e["key_symptom"] and e["outcome"] == "UNKNOWN"]
+        if unconfirmed:  # do not replace parts before the deciding symptom has been measured
+            actions = [a for a in actions if a["type"] != ActionType.CORRECTIVE.value]
         actions.sort(key=lambda a: _ACTION_ORDER[a["type"]])
         node = g.nodes[fm]
         result["diagnoses"].append({
             "id": fm, "name": node["name"], "confidence": round(ev.score, 2),
             "evidence_coverage": round(ev.coverage, 2),
-            "unconfirmed_key_symptoms": [e["name"] for e in ev.evidence
-                                         if e["key_symptom"] and e["outcome"] == "UNKNOWN"],
+            "unconfirmed_key_symptoms": unconfirmed,
             "role": "SECONDARY" if explained_by else "PRIMARY", "explained_by": explained_by,
             "severity": node["severity"], "location": _occurs_in_path(g, fm),
             "description": node["description"], "physics": node["physics"],
@@ -382,15 +435,22 @@ def diagnose_fault(sensor_states: Mapping[str, Any], graph: nx.DiGraph | None = 
 
     result["diagnoses"].sort(key=lambda d: (d["role"] != "PRIMARY", -d["confidence"],
                                             -_SEVERITY_RANK[d["severity"]]))
-    if any(d["role"] == "PRIMARY" for d in result["diagnoses"]):
-        result["status"] = "FAULT_DETECTED"
+    primary = [d for d in result["diagnoses"] if d["role"] == "PRIMARY"]
+    if primary:
+        confirmed = any(not d["unconfirmed_key_symptoms"] for d in primary)
+        result["status"] = "FAULT_DETECTED" if confirmed else "FAULT_SUSPECTED"
         result["priority"] = max((d["severity"] for d in result["diagnoses"]), key=_SEVERITY_RANK.get)
     elif result["active_alarms"]:
         result["status"] = "ABNORMAL_UNEXPLAINED"
         result["priority"] = Severity.MEDIUM.value
         warnings.append("Alarms are active but no failure-mode signature matched; manual investigation needed")
     else:
-        result["status"] = "HEALTHY"
+        ruled_out = {r["id"] for r in result["ruled_out"]}
+        not_assessed = [g.nodes[fm]["name"] for fm in nodes_of_type(g, NodeType.FAILURE_MODE) if fm not in ruled_out]
+        result["status"] = "INSUFFICIENT_DATA" if not_assessed else "HEALTHY"
+        if not_assessed:
+            warnings.append("The measured signals are normal, but these faults could not be ruled out because a key "
+                            f"symptom is not measured: {', '.join(not_assessed)}")
     return result
 
 

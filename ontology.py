@@ -158,6 +158,8 @@ class Sensor:
     hi: float | None = None
     hi_hi: float | None = None
     normal_value: float | None = None   # typical value at the duty point (documentation)
+    valid_min: float | None = None      # readings outside [valid_min, valid_max] are impossible for this
+    valid_max: float | None = None      # instrument (wrong unit, failed sensor) and are ignored with a warning
     note: str = ""
 
 

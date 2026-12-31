@@ -4,8 +4,9 @@ Phase 4 (code companion to docs/LLM_Integration_Essay.md) - GraphRAG context bui
 Retrieval step of Retrieval-Augmented Generation: instead of letting an LLM
 answer from its general training data, we retrieve the *diagnosis-specific
 subgraph* of the knowledge layer and serialise it into a grounded prompt.
-Every fact in the prompt carries a node id so the generated report can cite
-it, and a reviewer can trace each sentence back to the graph.
+Sensors, alarms, failure modes, causes and actions carry a node id, so the
+generated report can cite them and a reviewer can trace them to the graph.
+Nameplate values, derived quantities and warnings have no id of their own.
 
 No LLM call is made here: the output is a provider-independent prompt string.
 """
@@ -22,8 +23,9 @@ SYSTEM_PROMPT = """\
 You are a reliability engineer writing an incident report for rotating equipment.
 Rules:
 1. Use ONLY the facts in the CONTEXT section. Do not add causes, values or standards that are not there.
-2. Cite the node id in square brackets for every factual claim, e.g. [FM-CAVITATION], [PT-101].
+2. Cite the node id in square brackets for every factual claim that has one, e.g. [FM-CAVITATION], [PT-101].
 3. Keep the engine's confidence values and root-cause statuses; do not upgrade an UNVERIFIED cause to confirmed.
+   Confidence is a rule-match score, not a probability: never call it a chance or likelihood.
 4. If the context is insufficient to conclude something, say so explicitly and name the missing measurement.
 5. Recommend only the actions listed in the context; do not add new ones.
 """
